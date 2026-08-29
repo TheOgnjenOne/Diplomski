@@ -1,0 +1,29 @@
+{
+  "name": "ai-productivity-hub",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@11.3.0",
+  "description": "AI Productivity Hub — inteligentni personalni asistent za upravljanje obavezama (diplomski rad)",
+  "scripts": {
+    "dev": "docker compose up -d && turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:logs": "docker compose logs -f postgres",
+    "db:reset": "docker compose up -d --wait && pnpm --filter @aph/api run db:reset",
+    "db:seed": "pnpm --filter @aph/api run db:seed",
+    "start": "turbo run start",
+    "prod": "pnpm build && turbo run start",
+    "fresh": "docker compose up -d --wait && pnpm --filter @aph/api run db:reset && pnpm dev",
+    "fresh:prod": "docker compose up -d --wait && pnpm --filter @aph/api run db:reset && pnpm prod"
+  },
+  "devDependencies": {
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

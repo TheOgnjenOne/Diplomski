@@ -1,0 +1,45 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# build output
+dist/
+.next/
+out/
+build/
+*.tsbuildinfo
+
+# turbo
+.turbo/
+
+# env
+.env
+.env.local
+.env.*.local
+
+# prisma
+apps/api/prisma/*.db
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# editor / os
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# misc
+spec_extracted.txt
+coverage/
+
+# thesis personal notes / planning — not for publishing (only the spec PDF is published)
+/*.md
+.devlog.txt
+diplomski to do.txt
+
+# env templates excluded per request (real .env / .env.local already ignored above)
+.env.example

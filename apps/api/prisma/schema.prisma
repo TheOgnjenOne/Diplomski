@@ -1,0 +1,280 @@
+// AI Productivity Hub — Prisma schema.
+// Models are added per slice. IDs use cuid (modernized from the spec's SERIAL).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  fullName     String?   @map("full_name")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  lastLogin    DateTime? @map("last_login")
+
+  tasks            Task[]
+  categories       Category[]
+  calendarEvents   CalendarEvent[]
+  eventInvitations EventGuest[]
+  reminders        Reminder[]
+  notifications    Notification[]
+  chatSessions     ChatSession[]
+  sentContacts          Contact[]   @relation("ContactRequester")
+  receivedContacts      Contact[]   @relation("ContactAddressee")
+  taskGuestInvitations  TaskGuest[]
+  taskUpdates           TaskUpdate[]
+
+  @@map("users")
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  name      String
+  /** Hex color, e.g. "#e0a458". */
+  color     String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks Task[]
+
+  @@index([userId])
+  @@map("categories")
+}
+
+enum TaskStatus {
+  pending
+  in_progress
+  done
+}
+
+enum TaskPriority {
+  low
+  medium
+  high
+}
+
+model Task {
+  id          String       @id @default(cuid())
+  userId      String       @map("user_id")
+  categoryId  String?      @map("category_id")
+  title       String
+  description String?
+  status      TaskStatus   @default(pending)
+  priority    TaskPriority @default(medium)
+  startDate   DateTime?    @map("start_date")
+  dueDate     DateTime?    @map("due_date")
+  // When true (default), a task with a due date also renders on the calendar.
+  showOnCalendar Boolean   @default(true) @map("show_on_calendar")
+  /** When true, hidden from contacts' availability views even if they have calendar access. */
+  isPrivate   Boolean      @default(false) @map("is_private")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category   Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  reminders  Reminder[]
+  taskGuests TaskGuest[]
+  updates    TaskUpdate[]
+
+  @@index([userId])
+  @@index([categoryId])
+  @@map("tasks")
+}
+
+enum GuestStatus {
+  pending
+  accepted
+  declined
+  maybe
+}
+
+model CalendarEvent {
+  id              String    @id @default(cuid())
+  userId          String    @map("user_id")
+  title           String
+  startTime       DateTime  @map("start_time")
+  endTime         DateTime  @map("end_time")
+  location        String?
+  description     String?
+  isAllDay        Boolean   @default(false) @map("is_all_day")
+  /** Mini-RRULE stored as a string, e.g. "FREQ=DAILY" or "FREQ=WEEKLY;BYDAY=TU". Null = no recurrence. */
+  recurrenceRule  String?   @map("recurrence_rule")
+  /** Inclusive end date for the series. Null = repeat indefinitely (capped by the service horizon). */
+  recurrenceUntil DateTime? @map("recurrence_until")
+  /** When true, hidden from contacts' availability views even if they have calendar access. */
+  isPrivate       Boolean   @default(false) @map("is_private")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guests    EventGuest[]
+  reminders Reminder[]
+
+  @@index([userId])
+  @@map("calendar_events")
+}
+
+model EventGuest {
+  id        String      @id @default(cuid())
+  eventId   String      @map("event_id")
+  userId    String      @map("user_id")
+  status    GuestStatus @default(pending)
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  event CalendarEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId])
+  @@map("event_guests")
+}
+
+model Reminder {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  // A reminder targets exactly one of task/event (enforced in the service); both FKs are nullable.
+  taskId       String?  @map("task_id")
+  eventId      String?  @map("event_id")
+  reminderTime DateTime @map("reminder_time")
+  /** Optional note carried into the fired notification. */
+  message      String?
+  channelInApp Boolean  @default(true) @map("channel_in_app")
+  channelEmail Boolean  @default(false) @map("channel_email")
+  isSent       Boolean  @default(false) @map("is_sent")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task  Task?          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  event CalendarEvent? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([eventId])
+  // Composite index serving the scheduler's hot path: "unsent reminders due by now".
+  @@index([isSent, reminderTime])
+  @@map("reminders")
+}
+
+enum NotificationKind {
+  reminder
+  event_invite
+  rsvp_response
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String           @map("user_id")
+  title     String
+  body      String?
+  kind      NotificationKind
+  /** The task/event this notification refers to (for future deep-linking); null if none. */
+  entityId  String?          @map("entity_id")
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Serves the bell: "this user's notifications, unread first / by recency".
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+enum ChatRole {
+  user
+  assistant
+}
+
+model ChatSession {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  title     String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  @@index([userId])
+  // Serves the 30-day retention sweep: "sessions older than cutoff".
+  @@index([createdAt])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  sessionId String   @map("session_id")
+  role      ChatRole
+  content   String
+  // Tools the assistant invoked this turn (spec §3.6 tool_calls JSONB); null on user turns.
+  toolCalls Json?    @map("tool_calls")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("chat_messages")
+}
+
+enum ContactStatus {
+  pending
+  accepted
+  declined
+}
+
+/** Directional friend-request between two users.
+ *  requesterId → addresseeId. Once accepted, either side can toggle sharedCalendar.
+ *  The pair (requesterId, addresseeId) is unique — sending a second request is blocked. */
+model Contact {
+  id             String        @id @default(cuid())
+  requesterId    String        @map("requester_id")
+  addresseeId    String        @map("addressee_id")
+  status         ContactStatus @default(pending)
+  /** When true the addressee's calendar is visible to the requester (and vice versa). */
+  sharedCalendar Boolean       @default(false) @map("shared_calendar")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  requester User @relation("ContactRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("ContactAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId])
+  @@map("contacts")
+}
+
+/** A comment/update posted on a task (like Monday's Updates panel). */
+model TaskUpdate {
+  id        String   @id @default(cuid())
+  taskId    String   @map("task_id")
+  userId    String   @map("user_id")
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@map("task_updates")
+}
+
+/** A user invited to collaborate on a task. Reuses GuestStatus for consistency with event guests. */
+model TaskGuest {
+  id        String      @id @default(cuid())
+  taskId    String      @map("task_id")
+  userId    String      @map("user_id")
+  status    GuestStatus @default(pending)
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, userId])
+  @@index([userId])
+  @@map("task_guests")
+}
