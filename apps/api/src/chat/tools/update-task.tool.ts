@@ -3,7 +3,7 @@ import { TASK_PRIORITIES, type AgentToolName } from '@aph/types';
 import { TasksService } from '../../tasks/tasks.service';
 import type { UpdateTaskDto } from '../../tasks/dto/update-task.dto';
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool.interface';
-import { asBoolean, asOneOf, asString, localIso, missingParam, toToolError } from './tool-io';
+import { asBoolean, asDateArg, asOneOf, asString, badDate, dateIso, localIso, missingParam, toToolError } from './tool-io';
 
 @Injectable()
 export class UpdateTaskTool implements AgentTool {
@@ -23,10 +23,14 @@ export class UpdateTaskTool implements AgentTool {
     if (title) dto.title = title;
     const description = asString(input.description);
     if (description) dto.description = description;
-    const startDate = asString(input.start_date);
-    if (startDate) dto.startDate = startDate;
-    const dueDate = asString(input.due_date);
-    if (dueDate) dto.dueDate = dueDate;
+    const startDate = asDateArg(input.start_date);
+    if (startDate && !startDate.ok) return badDate('Edit task', 'start_date', startDate.error);
+    const startIso = dateIso(startDate);
+    if (startIso) dto.startDate = startIso;
+    const dueDate = asDateArg(input.due_date);
+    if (dueDate && !dueDate.ok) return badDate('Edit task', 'due_date', dueDate.error);
+    const dueIso = dateIso(dueDate);
+    if (dueIso) dto.dueDate = dueIso;
     const priority = asOneOf(input.priority, TASK_PRIORITIES);
     if (priority) dto.priority = priority;
     const categoryId = asString(input.category_id);

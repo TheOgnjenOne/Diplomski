@@ -6,7 +6,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { useQueryClient } from '@tanstack/react-query';
 import { apiErrorMessage } from '@/lib/api';
+import { inviteTaskGuest } from '@/lib/api/tasks';
+import { taskGuestsKey, TASK_SENT_INVITATIONS_KEY } from '@/hooks/use-task-guests';
 import { useCreateTask, useUpdateTask } from '@/hooks/use-tasks';
 import { useCreateReminder } from '@/hooks/use-reminders';
 import { useCategories } from '@/hooks/use-categories';
@@ -21,6 +24,7 @@ import {
 } from '@/components/reminders/inline-reminder-field';
 import { useT } from '@/lib/i18n';
 import { useUiIntent } from '@/hooks/use-ui-intent';
+import { useFormDialogGuard } from '@/hooks/use-form-dialog-guard';
 import { TaskGuestsPanel } from './task-guests-panel';
 import { TaskUpdatesPanel } from './task-updates-panel';
 
@@ -46,14 +50,21 @@ const EMPTY: TaskFormValues = {
 };
 
 export function TaskFormDialog({ open, task, initialTab = 'details', onClose }: TaskFormDialogProps) {
+  // Keep the layout from routing this dialog away mid-fill (e.g. a contacts lookup).
+  useFormDialogGuard(open);
   const isEdit = Boolean(task);
   const [activeTab, setActiveTab] = useState<FormTab>(initialTab);
   const [serverError, setServerError] = useState<string | null>(null);
+  // The task was created but a side-effect (reminder / invites) failed: report it instead of
+  // swallowing it, and swap the footer to a plain Close so a retry can't duplicate the task.
+  const [savedWithIssues, setSavedWithIssues] = useState(false);
   const t = useT();
   const [inlineReminder, setInlineReminder] = useState<InlineReminderValue>(INLINE_REMINDER_DEFAULT);
+  const [pendingGuestEmails, setPendingGuestEmails] = useState<string[]>([]);
   const createMutation = useCreateTask();
   const updateMutation = useUpdateTask();
   const createReminder = useCreateReminder();
+  const queryClient = useQueryClient();
   const { data: categories } = useCategories();
   const categoryOptions = [
     { value: '', label: t('tasks.form.noCategory') },
@@ -86,7 +97,9 @@ export function TaskFormDialog({ open, task, initialTab = 'details', onClose }: 
     prevTaskIdRef.current = taskId;
     if (!justOpened && !taskChanged) return;
     setServerError(null);
+    setSavedWithIssues(false);
     setInlineReminder(INLINE_REMINDER_DEFAULT);
+    setPendingGuestEmails([]);
     reset(
       task
         ? {
@@ -117,6 +130,12 @@ export function TaskFormDialog({ open, task, initialTab = 'details', onClose }: 
     }
     if (field === 'showOnCalendar' || field === 'isPrivate') {
       setValue(field, value === 'true', { shouldValidate: true });
+      return;
+    }
+    // Comma-separated emails to invite once the task is created (new tasks only).
+    if (field === 'guests') {
+      const emails = value.split(',').map((e) => e.trim()).filter(Boolean);
+      setPendingGuestEmails((prev) => Array.from(new Set([...prev, ...emails])));
       return;
     }
     // Inline reminder fields (component state, not the RHF form). Setting these works even before
@@ -168,15 +187,46 @@ export function TaskFormDialog({ open, task, initialTab = 'details', onClose }: 
         await updateMutation.mutateAsync({ id: task.id, body: payload });
       } else {
         const created = await createMutation.mutateAsync(payload);
-        // Best-effort inline reminder — never fails the task save.
-        const reminderIso = resolveInlineReminderTime(inlineReminder, created.startDate ?? created.dueDate);
-        if (reminderIso) {
-          createReminder.mutate({
-            taskId: created.id,
-            reminderTime: reminderIso,
-            channelInApp: inlineReminder.channelInApp,
-            channelEmail: inlineReminder.channelEmail,
+        // The task itself is saved; a requested reminder that quietly never lands is the bug
+        // users hit later, so any failure here is reported rather than swallowed.
+        const problems: string[] = [];
+        if (inlineReminder.enabled) {
+          const reminderIso = resolveInlineReminderTime(
+            inlineReminder,
+            created.startDate ?? created.dueDate,
+          );
+          if (!reminderIso) {
+            problems.push(
+              created.startDate || created.dueDate
+                ? t('tasks.form.reminderPast')
+                : t('tasks.form.reminderNoDate'),
+            );
+          } else {
+            try {
+              await createReminder.mutateAsync({
+                taskId: created.id,
+                reminderTime: reminderIso,
+                channelInApp: inlineReminder.channelInApp,
+                channelEmail: inlineReminder.channelEmail,
+              });
+            } catch (reminderError) {
+              problems.push(apiErrorMessage(reminderError, t('tasks.form.reminderFailed')));
+            }
+          }
+        }
+        // Best-effort guest invites staged before the task existed — never fails the task save.
+        if (pendingGuestEmails.length > 0) {
+          void Promise.allSettled(
+            pendingGuestEmails.map((email) => inviteTaskGuest(created.id, { email })),
+          ).then(() => {
+            void queryClient.invalidateQueries({ queryKey: taskGuestsKey(created.id) });
+            void queryClient.invalidateQueries({ queryKey: TASK_SENT_INVITATIONS_KEY });
           });
+        }
+        if (problems.length > 0) {
+          setSavedWithIssues(true);
+          setServerError(`${t('tasks.form.taskCreated')} ${problems.join(' ')}`);
+          return;
         }
       }
       onClose();
@@ -325,17 +375,43 @@ export function TaskFormDialog({ open, task, initialTab = 'details', onClose }: 
           ) : null}
         </AnimatePresence>
 
-        {isEdit && task && <TaskGuestsPanel taskId={task.id} />}
+        {isEdit && task ? (
+          <TaskGuestsPanel taskId={task.id} />
+        ) : (
+          <TaskGuestsPanel
+            taskId={null}
+            pendingEmails={pendingGuestEmails}
+            onAddPending={(email) => setPendingGuestEmails((prev) => (prev.includes(email) ? prev : [...prev, email]))}
+            onRemovePending={(email) => setPendingGuestEmails((prev) => prev.filter((e) => e !== email))}
+          />
+        )}
 
-        {serverError && <p className="text-sm text-danger">{serverError}</p>}
+        {serverError && (
+          <p
+            role="alert"
+            className={savedWithIssues
+              ? 'rounded-xl border border-amber/40 bg-amber/10 p-3 text-sm text-amber'
+              : 'text-sm text-danger'}
+          >
+            {serverError}
+          </p>
+        )}
 
         <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="ghost" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button type="submit" loading={pending}>
-            {isEdit ? t('common.save') : t('common.create')}
-          </Button>
+          {savedWithIssues ? (
+            <Button type="button" onClick={onClose}>
+              {t('common.close')}
+            </Button>
+          ) : (
+            <>
+              <Button type="button" variant="ghost" onClick={onClose}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" loading={pending}>
+                {isEdit ? t('common.save') : t('common.create')}
+              </Button>
+            </>
+          )}
         </div>
       </form>
       )}

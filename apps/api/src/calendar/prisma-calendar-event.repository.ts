@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { CalendarEvent, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import type { BusyBlock, CalendarEventRepository } from './calendar-event-repository.interface';
+import type { CalendarEventRepository } from './calendar-event-repository.interface';
 
 @Injectable()
 export class PrismaCalendarEventRepository implements CalendarEventRepository {
@@ -14,16 +14,32 @@ export class PrismaCalendarEventRepository implements CalendarEventRepository {
     });
   }
 
-  // Timed events the user is booked on (owns, or accepted an invite to) that overlap the window.
-  findBusyInRange(userId: string, start: Date, end: Date): Promise<BusyBlock[]> {
+  // Timed events the user is booked on (owns, or accepted an invite to) that can touch the window.
+  // A recurring master usually starts long before the window, so it can never be matched by the
+  // plain overlap test — it is pulled in by its series bounds and expanded by the caller instead.
+  findBookedInRange(userId: string, start: Date, end: Date): Promise<CalendarEvent[]> {
+    const booked: Prisma.CalendarEventWhereInput = {
+      OR: [{ userId }, { guests: { some: { userId, status: 'accepted' } } }],
+    };
     return this.prisma.calendarEvent.findMany({
       where: {
         isAllDay: false,
-        startTime: { lt: end },
-        endTime: { gt: start },
-        OR: [{ userId }, { guests: { some: { userId, status: 'accepted' } } }],
+        AND: [
+          booked,
+          {
+            OR: [
+              // One-off events: the classic overlap test.
+              { recurrenceRule: null, startTime: { lt: end }, endTime: { gt: start } },
+              // Recurring series: started before the window ends and has not run out before it.
+              {
+                NOT: { recurrenceRule: null },
+                startTime: { lt: end },
+                OR: [{ recurrenceUntil: null }, { recurrenceUntil: { gt: start } }],
+              },
+            ],
+          },
+        ],
       },
-      select: { startTime: true, endTime: true },
       orderBy: { startTime: 'asc' },
     });
   }

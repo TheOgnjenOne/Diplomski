@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@aph/ui';
-import { Repeat2 } from 'lucide-react';
+import { Repeat2, UserRound } from 'lucide-react';
 import { useAiGlow } from '@/hooks/use-ai-glow';
 import type { CalendarItem } from '@/lib/calendar/item';
 import { chipTime } from '@/lib/calendar/format';
@@ -12,7 +12,11 @@ interface EventChipProps {
   onSelect: (item: CalendarItem) => void;
 }
 
-/** A compact event pill inside a day cell. Marigold = you own it; mint = you're a guest. */
+/**
+ * A compact event pill inside a day cell. Marigold = you own it; mint + a person icon = someone
+ * else owns it and invited you. The icon matters: colour alone is unreadable for a colour-blind
+ * user, and mint is easy to confuse with a green category dot on a task chip.
+ */
 export function EventChip({ item, onSelect }: EventChipProps) {
   const owned = item.event.isOwner;
   const aiGlow = useAiGlow('event', item.event.id);
@@ -35,7 +39,11 @@ export function EventChip({ item, onSelect }: EventChipProps) {
         aiGlow && 'ai-glow',
       )}
     >
-      <span className={cn('size-1.5 shrink-0 rounded-full', owned ? 'bg-signal' : 'bg-mint')} />
+      {owned ? (
+        <span className="size-1.5 shrink-0 rounded-full bg-signal" />
+      ) : (
+        <UserRound className="size-2.5 shrink-0 text-mint" aria-label={t('calendar.legend.invited')} />
+      )}
       <span className="shrink-0 font-mono text-[0.65rem] tabular-nums opacity-80">
         {chipTime(item.event, t('calendar.allDay'), localeTag)}
       </span>

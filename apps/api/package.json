@@ -12,7 +12,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
     "db:seed": "prisma db seed",
-    "db:reset": "prisma migrate reset --force"
+    "db:reset": "prisma migrate reset --force",
+    "db:top-up": "node --env-file=.env -r ts-node/register/transpile-only prisma/demo-top-up.ts"
   },
   "prisma": {
     "seed": "ts-node --transpile-only prisma/seed.ts"

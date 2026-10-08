@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { NotificationKind } from '@prisma/client';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { notificationTexts } from '../../notifications/notification-texts';
 import type { DueReminder } from '../reminder-repository.interface';
 import type { ReminderNotifier } from './reminder-notifier.interface';
 import { reminderEntityId, reminderTargetTitle } from './reminder-target';
@@ -16,7 +17,7 @@ export class InAppReminderNotifier implements ReminderNotifier {
     if (!reminder.channelInApp) return;
     const title = reminderTargetTitle(reminder);
     await this.notifications.create(reminder.userId, {
-      title: `Reminder: ${title}`,
+      title: notificationTexts.reminder(title),
       body: reminder.message,
       kind: NotificationKind.reminder,
       entityId: reminderEntityId(reminder),

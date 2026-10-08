@@ -12,8 +12,17 @@ export function toDateInput(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-export const isoToLocalInput = (iso: string): string => toLocalInput(new Date(iso));
-export const isoToDateInput = (iso: string): string => toDateInput(new Date(iso));
+/**
+ * An unparseable value must not reach an <input> as "NaN-NaN-NaN…": that reads as filled to the
+ * AI and as broken to the user. '' keeps the field honestly empty.
+ */
+const orEmpty = (iso: string, format: (date: Date) => string): string => {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : format(date);
+};
+
+export const isoToLocalInput = (iso: string): string => orEmpty(iso, toLocalInput);
+export const isoToDateInput = (iso: string): string => orEmpty(iso, toDateInput);
 
 /** A timed datetime-local value → ISO string. */
 export const timedToIso = (value: string): string => new Date(value).toISOString();

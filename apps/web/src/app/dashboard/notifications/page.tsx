@@ -6,9 +6,9 @@ import { Bell, Calendar, CheckCheck, ClipboardList, Loader2, MapPin, Send } from
 import { useEffect, useState } from 'react';
 import { NotificationItem } from '@/components/notifications/notification-item';
 import { useMarkAllRead, useMarkRead, useNotifications } from '@/hooks/use-notifications';
-import { useInvitations, useRespondInvitation } from '@/hooks/use-invitations';
+import { useEventSentInvitations, useInvitations, useRespondInvitation } from '@/hooks/use-invitations';
 import { useTaskInvitations, useRespondTaskInvitation, useTaskSentInvitations } from '@/hooks/use-task-guests';
-import { useT } from '@/lib/i18n';
+import { activeLocaleTag, useT } from '@/lib/i18n';
 import { Button } from '@aph/ui';
 import { usePageContextStore } from '@/stores/page-context.store';
 import { useUiIntent } from '@/hooks/use-ui-intent';
@@ -27,17 +27,18 @@ function formatEventTime(startTime: string, endTime: string, isAllDay: boolean):
   const start = new Date(startTime);
   const end = new Date(endTime);
   if (isAllDay) {
-    return start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    return start.toLocaleDateString(activeLocaleTag(), { weekday: 'short', month: 'short', day: 'numeric' });
   }
-  const date = start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-  const startStr = start.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-  const endStr = end.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  const date = start.toLocaleDateString(activeLocaleTag(), { weekday: 'short', month: 'short', day: 'numeric' });
+  const startStr = start.toLocaleTimeString(activeLocaleTag(), { hour: '2-digit', minute: '2-digit' });
+  const endStr = end.toLocaleTimeString(activeLocaleTag(), { hour: '2-digit', minute: '2-digit' });
   return `${date} · ${startStr}–${endStr}`;
 }
 
 export default function NotificationsPage() {
   const [activeTab, setActiveTab] = useState<Tab>('notifications');
   const [filter, setFilter] = useState<InvitationFilter>('all');
+  const [sentFilter, setSentFilter] = useState<InvitationFilter>('all');
 
   const { data: notifications, isLoading: notifLoading, isError: notifError } = useNotifications();
   const markRead = useMarkRead();
@@ -47,7 +48,25 @@ export default function NotificationsPage() {
   const respond = useRespondInvitation();
   const { data: taskInvitations, isLoading: taskInvLoading, isError: taskInvError } = useTaskInvitations();
   const respondTask = useRespondTaskInvitation();
-  const { data: sentInvitations, isLoading: sentLoading, isError: sentError } = useTaskSentInvitations();
+  const { data: sentTaskInvitations, isLoading: sentTaskLoading, isError: sentTaskError } = useTaskSentInvitations();
+  const { data: sentEventInvitations, isLoading: sentEventLoading, isError: sentEventError } = useEventSentInvitations();
+  const sentLoading = sentTaskLoading || sentEventLoading;
+  const sentError = sentTaskError || sentEventError;
+  const sentInvitations = [
+    ...(sentTaskInvitations ?? []).map((inv) => ({ kind: 'task' as const, inv })),
+    ...(sentEventInvitations ?? []).map((inv) => ({ kind: 'event' as const, inv })),
+  ].sort((a, b) => new Date(b.inv.createdAt).getTime() - new Date(a.inv.createdAt).getTime());
+  const sentPending = sentInvitations.filter((s) => s.inv.status === 'pending').length;
+  const sentCounts: Record<InvitationFilter, number> = {
+    all: sentInvitations.length,
+    pending: sentPending,
+    accepted: sentInvitations.filter((s) => s.inv.status === 'accepted').length,
+    declined: sentInvitations.filter((s) => s.inv.status === 'declined').length,
+    maybe: sentInvitations.filter((s) => s.inv.status === 'maybe').length,
+  };
+  const filteredSent = sentInvitations.filter(
+    (s) => sentFilter === 'all' || s.inv.status === sentFilter,
+  );
 
   const t = useT();
 
@@ -77,11 +96,29 @@ export default function NotificationsPage() {
     (inv) => filter === 'all' || inv.status === filter,
   );
 
-  const tabs: { id: Tab; label: string; badge?: number }[] = [
-    { id: 'notifications', label: t('notifications.tab'), badge: unreadCount || undefined },
-    { id: 'invitations', label: t('notifications.invitations.tab'), badge: pendingInvites || undefined },
-    { id: 'sent', label: 'Sent' },
+  // The three tabs answer three different questions, so each carries its own one-line explanation
+  // under the switcher — "Invitations" vs "Sent" is otherwise easy to read the wrong way round.
+  const tabs: { id: Tab; label: string; badge?: number; hint: string }[] = [
+    {
+      id: 'notifications',
+      label: t('notifications.tab'),
+      badge: unreadCount || undefined,
+      hint: t('notifications.tabHint'),
+    },
+    {
+      id: 'invitations',
+      label: t('notifications.invitations.tab'),
+      badge: pendingInvites || undefined,
+      hint: t('notifications.invitations.tabHint'),
+    },
+    {
+      id: 'sent',
+      label: t('notifications.sent.tab'),
+      badge: sentPending || undefined,
+      hint: t('notifications.sent.tabHint'),
+    },
   ];
+  const activeHint = tabs.find((tab) => tab.id === activeTab)?.hint ?? '';
 
   const filterButtons: { id: InvitationFilter; label: string }[] = [
     { id: 'all', label: t('notifications.invitations.filterAll') },
@@ -141,6 +178,8 @@ export default function NotificationsPage() {
           </button>
         ))}
       </div>
+
+      <p className="mt-2 px-1 text-xs text-muted">{activeHint}</p>
 
       <AnimatePresence mode="wait">
         {activeTab === 'notifications' ? (
@@ -315,7 +354,7 @@ export default function NotificationsPage() {
                           </p>
                           {inv.task.dueDate && (
                             <p className="mt-1 text-xs text-muted/70">
-                              {new Date(inv.task.dueDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+                              {new Date(inv.task.dueDate).toLocaleDateString(activeLocaleTag(), { weekday: 'short', month: 'short', day: 'numeric' })}
                             </p>
                           )}
                         </div>
@@ -346,25 +385,52 @@ export default function NotificationsPage() {
             className="mt-6"
           >
             {sentLoading && <div className="flex justify-center py-20 text-muted"><Loader2 className="size-6 animate-spin" /></div>}
-            {sentError && <p className="rounded-xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">Failed to load sent invitations.</p>}
+            {sentError && <p className="rounded-xl border border-danger/30 bg-danger/10 p-4 text-sm text-danger">{t('notifications.sent.loadError')}</p>}
 
-            {!sentLoading && !sentError && (sentInvitations ?? []).length === 0 && (
+            {!sentLoading && !sentError && sentInvitations.length > 0 && (
+              <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label={t('notifications.sent.filterLabel')}>
+                {filterButtons.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    aria-pressed={sentFilter === f.id}
+                    onClick={() => setSentFilter(f.id)}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-signal/60 ${
+                      sentFilter === f.id
+                        ? 'border-signal/40 bg-signal/10 text-signal'
+                        : 'border-border bg-elevated text-muted hover:text-foreground'
+                    }`}
+                  >
+                    {f.label}
+                    <span className="ml-1.5 font-mono opacity-70">{sentCounts[f.id]}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {!sentLoading && !sentError && sentInvitations.length === 0 && (
               <div className="flex flex-col items-center gap-4 py-20 text-center">
                 <div className="flex size-16 items-center justify-center rounded-2xl bg-elevated">
                   <Send className="size-8 text-muted/50" />
                 </div>
                 <div>
-                  <p className="font-medium text-foreground">No sent invitations</p>
-                  <p className="mt-1 text-sm text-muted">Invite someone to a task to see it here.</p>
+                  <p className="font-medium text-foreground">{t('notifications.sent.empty')}</p>
+                  <p className="mt-1 text-sm text-muted">{t('notifications.sent.emptyDesc')}</p>
                 </div>
               </div>
             )}
 
-            {!sentLoading && !sentError && (sentInvitations ?? []).length > 0 && (
+            {!sentLoading && !sentError && sentInvitations.length > 0 && filteredSent.length === 0 && (
+              <p className="rounded-xl border border-border bg-elevated p-6 text-center text-sm text-muted">
+                {t('notifications.sent.emptyFilter')}
+              </p>
+            )}
+
+            {!sentLoading && !sentError && filteredSent.length > 0 && (
               <div className="space-y-3">
-                {(sentInvitations ?? []).map((inv, i) => (
+                {filteredSent.map(({ kind, inv }, i) => (
                   <motion.div
-                    key={inv.id}
+                    key={`${kind}-${inv.id}`}
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.25, delay: i * 0.04 }}
@@ -373,20 +439,26 @@ export default function NotificationsPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
+                          {kind === 'event' && <Calendar className="size-3.5 shrink-0 text-muted" />}
                           <p className="truncate font-display text-base font-semibold text-foreground">
-                            {inv.task.title}
+                            {kind === 'task' ? inv.task.title : inv.event.title}
                           </p>
                           <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[inv.status]}`}>
                             {inv.status.charAt(0).toUpperCase() + inv.status.slice(1)}
                           </span>
                         </div>
                         <p className="mt-1 text-xs text-muted">
-                          Invited: {inv.invitee.fullName ?? inv.invitee.email}
+                          {t('notifications.sent.youInvited')} {inv.invitee.fullName ?? inv.invitee.email}
+                          {inv.status === 'pending' && (
+                            <span className="ml-1.5 text-muted/70">· {t('notifications.sent.awaitingReply')}</span>
+                          )}
                         </p>
                         <p className="mt-1 text-xs text-muted/70">
-                          {new Date(inv.createdAt).toLocaleDateString('en-US', {
-                            weekday: 'short', month: 'short', day: 'numeric',
-                          })}
+                          {kind === 'event'
+                            ? formatEventTime(inv.event.startTime, inv.event.endTime, inv.event.isAllDay)
+                            : new Date(inv.createdAt).toLocaleDateString(activeLocaleTag(), {
+                                weekday: 'short', month: 'short', day: 'numeric',
+                              })}
                         </p>
                       </div>
                     </div>

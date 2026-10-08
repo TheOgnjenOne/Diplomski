@@ -33,8 +33,11 @@ export class CalendarEventsController {
 
   // Declared before ':id' so the literal paths aren't captured as an event id.
   @Get('free-busy')
-  freeBusy(@Query() query: FreeBusyQueryDto): Promise<FreeBusyResponse> {
-    return this.events.freeBusy(query.email, query.date);
+  freeBusy(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: FreeBusyQueryDto,
+  ): Promise<FreeBusyResponse> {
+    return this.events.freeBusy(user.id, query.email, query.date, query.endDate);
   }
 
   @Get('contact/:userId')

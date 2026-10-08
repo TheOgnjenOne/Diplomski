@@ -3,12 +3,17 @@ import type { GuestStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   EventGuestRepository,
+  GuestSent,
   GuestWithEvent,
   GuestWithUser,
 } from './event-guest-repository.interface';
 
 const WITH_USER = { user: true } as const;
 const WITH_EVENT = { event: { include: { user: true } } } as const;
+const WITH_SENT = {
+  user: true,
+  event: { select: { id: true, title: true, startTime: true, endTime: true, isAllDay: true } },
+} as const;
 
 @Injectable()
 export class PrismaEventGuestRepository implements EventGuestRepository {
@@ -61,6 +66,14 @@ export class PrismaEventGuestRepository implements EventGuestRepository {
       where: { id },
       data: { status },
       include: WITH_EVENT,
+    });
+  }
+
+  findSentByOwner(ownerUserId: string): Promise<GuestSent[]> {
+    return this.prisma.eventGuest.findMany({
+      where: { event: { userId: ownerUserId } },
+      include: WITH_SENT,
+      orderBy: { createdAt: 'desc' },
     });
   }
 }

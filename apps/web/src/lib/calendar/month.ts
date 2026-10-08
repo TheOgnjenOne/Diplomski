@@ -1,3 +1,4 @@
+import { activeLocaleTag } from '@/lib/i18n';
 /** Pure month-grid math for the calendar. Monday-start, always 6 weeks for a stable layout. */
 
 export interface DayCell {
@@ -10,7 +11,18 @@ export interface DayCell {
   isWeekend: boolean;
 }
 
-export const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+/**
+ * Short weekday names for the active locale, Monday first. Built from a known Monday
+ * (2024-01-01) so the order never depends on the runtime's first-day-of-week setting.
+ */
+export function weekdayLabels(): string[] {
+  const monday = new Date(2024, 0, 1);
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + i);
+    return d.toLocaleDateString(activeLocaleTag(), { weekday: 'short' });
+  });
+}
 
 /** A Date → local "yyyy-MM-dd" (never UTC, so day bucketing matches what the user sees). */
 export function localDateKey(date: Date): string {
@@ -54,7 +66,7 @@ export function buildMonthGrid(year: number, month: number, today: Date = new Da
 
 /** "June 2026" — capitalized month + year for the header. */
 export function monthLabel(year: number, month: number): string {
-  const label = new Date(year, month, 1).toLocaleDateString('en-US', {
+  const label = new Date(year, month, 1).toLocaleDateString(activeLocaleTag(), {
     month: 'long',
     year: 'numeric',
   });

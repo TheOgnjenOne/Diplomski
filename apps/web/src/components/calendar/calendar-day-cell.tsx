@@ -1,11 +1,13 @@
 'use client';
 
-import type { Task } from '@aph/types';
+import type { BusyInterval, Task } from '@aph/types';
+import { activeLocaleTag } from '@/lib/i18n';
 import { cn } from '@aph/ui';
 import { EventChip } from './event-chip';
 import { TaskChip } from './task-chip';
 import type { CalendarItem } from '@/lib/calendar/item';
 import type { DayCell } from '@/lib/calendar/month';
+import { useT } from '@/lib/i18n';
 
 interface CalendarDayCellProps {
   cell: DayCell;
@@ -16,6 +18,10 @@ interface CalendarDayCellProps {
   onSelectTask: (task: Task) => void;
   /** Jump into the day view (day number / overflow click). */
   onOpenDay: (date: Date) => void;
+  /** Searched people's busy blocks on this day — the month-view form of the free/busy overlay. */
+  busy?: BusyInterval[];
+  /** Whose availability the busy marker belongs to, for the tooltip and screen readers. */
+  personLabel?: string;
 }
 
 const MAX_VISIBLE = 3;
@@ -28,9 +34,25 @@ export function CalendarDayCell({
   onSelectItem,
   onSelectTask,
   onOpenDay,
+  busy,
+  personLabel,
 }: CalendarDayCellProps) {
+  const t = useT();
   const visible = items.slice(0, MAX_VISIBLE);
   const overflow = items.length - visible.length;
+  const busyCount = busy?.length ?? 0;
+  // Name each block, not just its hours — a bare time range never answered "busy with what?".
+  // Private events have no title to show, so they fall back to the localized placeholder.
+  const busyTitle =
+    busyCount > 0
+      ? `${personLabel ?? t('calendar.freeBusy.busy')}: ${busy!
+          .map((b) =>
+            `${new Date(b.startTime).toLocaleTimeString(activeLocaleTag(), { hour: '2-digit', minute: '2-digit' })}–` +
+            `${new Date(b.endTime).toLocaleTimeString(activeLocaleTag(), { hour: '2-digit', minute: '2-digit' })} ` +
+            `${b.title ?? t('calendar.freeBusy.privateBlock')}`,
+          )
+          .join(', ')}`
+      : undefined;
 
   return (
     <div
@@ -52,7 +74,7 @@ export function CalendarDayCell({
       <span
         role="button"
         tabIndex={-1}
-        title="Open day view"
+        title={t('ui.openDay')}
         onClick={(e) => {
           e.stopPropagation();
           onOpenDay(cell.date);
@@ -68,6 +90,18 @@ export function CalendarDayCell({
       >
         {cell.dayOfMonth}
       </span>
+
+      {busyCount > 0 && (
+        // Month view has no time axis to hatch, so the overlay becomes a counted marker. Same
+        // hatch pattern as the week view so the two read as one feature.
+        <span
+          title={busyTitle}
+          aria-label={busyTitle}
+          className="busy-hatch -mt-6 flex items-center gap-1 self-end rounded-md border border-muted/40 px-1.5 py-0.5 font-mono text-[0.6rem] tabular-nums text-foreground/70"
+        >
+          {busyCount}
+        </span>
+      )}
 
       <div className="flex flex-col gap-1">
         {visible.map((item) => (

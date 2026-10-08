@@ -1,5 +1,6 @@
 'use client';
 
+import { activeLocaleTag } from '@/lib/i18n';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, Send } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -16,7 +17,7 @@ function initials(email: string, fullName: string | null): string {
 }
 
 function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString('en-US', {
+  return new Date(iso).toLocaleString(activeLocaleTag(), {
     month: 'short', day: 'numeric',
     hour: '2-digit', minute: '2-digit',
   });

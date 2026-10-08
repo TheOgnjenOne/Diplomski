@@ -20,7 +20,18 @@ export class ClaudeCliAgentStrategy implements AiAgentStrategy {
   async *stream(req: AgentRequest): AsyncIterable<string> {
     const proc = spawn(
       'claude',
-      ['--print', '--model', this.model, '--output-format', 'stream-json', '--include-partial-messages', '--verbose'],
+      [
+        '--print',
+        '--model',
+        this.model,
+        '--output-format',
+        'stream-json',
+        '--include-partial-messages',
+        '--verbose',
+        // This process only ever needs to emit text/JSON — it must never get host tool access.
+        '--tools',
+        '',
+      ],
       { cwd: tmpdir(), shell: true },
     );
     proc.stdin.write(req.prompt);

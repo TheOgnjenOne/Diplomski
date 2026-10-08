@@ -2,6 +2,7 @@ import type {
   CalendarEvent,
   CreateCalendarEventRequest,
   EventGuest,
+  EventSentInvitation,
   FreeBusyResponse,
   GuestResponse,
   Invitation,
@@ -50,15 +51,25 @@ export async function fetchContactEvents(userId: string): Promise<CalendarEvent[
   return data;
 }
 
-export async function fetchFreeBusy(email: string, date: string): Promise<FreeBusyResponse> {
+/** Busy blocks for one day, or for `date`..`endDate` inclusive in a single request. */
+export async function fetchFreeBusy(
+  email: string,
+  date: string,
+  endDate?: string,
+): Promise<FreeBusyResponse> {
   const { data } = await apiClient.get<FreeBusyResponse>('/calendar/events/free-busy', {
-    params: { email, date },
+    params: { email, date, ...(endDate ? { endDate } : {}) },
   });
   return data;
 }
 
 export async function fetchInvitations(): Promise<Invitation[]> {
   const { data } = await apiClient.get<Invitation[]>('/calendar/invitations');
+  return data;
+}
+
+export async function fetchEventSentInvitations(): Promise<EventSentInvitation[]> {
+  const { data } = await apiClient.get<EventSentInvitation[]>('/calendar/invitations/sent');
   return data;
 }
 

@@ -12,6 +12,7 @@ import {
   type TaskGuestWithTask,
   type TaskGuestWithUser,
 } from './task-guest-repository.interface';
+import { notificationTexts } from '../notifications/notification-texts';
 
 @Injectable()
 export class TaskGuestsService {
@@ -54,7 +55,7 @@ export class TaskGuestsService {
 
     void this.notifications
       .create(invitee.id, {
-        title: `You were invited to task "${task.title}"`,
+        title: notificationTexts.taskInvite(task.title),
         body: null,
         kind: 'event_invite',
         entityId: taskId,

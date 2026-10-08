@@ -88,7 +88,21 @@ export const AGENT_TOOL_NAMES = [
   'ui_dismiss_alarm',
   'ui_snooze_alarm',
   'ui_show_availability',
+  // Drives the "Compare calendars" panel under the calendar grid.
+  'ui_compare_calendar',
   'list_sent_invitations',
+  // Received task-collaboration invitations (distinct from list_invitations, which is calendar-only).
+  'list_task_invitations',
+  'accept_task_invitation',
+  'decline_task_invitation',
+  'list_contact_events',
+  'search_all',
+  'ui_sort_tasks',
+  'ui_set_voice_keepalive',
+  'ui_set_morning_briefing',
+  'ui_set_briefing_auto_voice',
+  'ui_set_wake_word_enabled',
+  'ui_set_wake_word',
 ] as const;
 export type AgentToolName = (typeof AGENT_TOOL_NAMES)[number];
 
@@ -134,7 +148,14 @@ export type AgentUiAction =
   | { type: 'open_categories' }
   | { type: 'dismiss_alarm' }
   | { type: 'snooze_alarm'; minutes?: number }
-  | { type: 'show_availability'; email: string; date: string; endDate?: string };
+  | { type: 'show_availability'; email: string; date: string; endDate?: string }
+  | { type: 'compare_calendar'; email: string }
+  | { type: 'sort_tasks'; order: 'asc' | 'desc' | 'none' }
+  | { type: 'set_voice_keepalive'; enabled: boolean }
+  | { type: 'set_morning_briefing'; enabled: boolean }
+  | { type: 'set_briefing_auto_voice'; enabled: boolean }
+  | { type: 'set_wake_word_enabled'; enabled: boolean }
+  | { type: 'set_wake_word'; word: string };
 
 /**
  * One tool the assistant actually executed during a turn — persisted in the

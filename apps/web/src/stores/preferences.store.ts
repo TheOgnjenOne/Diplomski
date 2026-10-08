@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { DEFAULT_PUSH_TO_TALK_KEY } from '@/lib/voice/hotkey';
 
 export type VoiceName = 'Zephyr' | 'Aoede' | 'Kore';
 export type VoiceBgMode = 'full' | 'aura';
@@ -9,6 +10,17 @@ export type AppTheme = 'dark' | 'light';
 export const HOUR_PX_MIN = 48;
 export const HOUR_PX_MAX = 128;
 export const HOUR_PX_STEP = 16;
+
+/** Bump whenever a persisted default changes in a way existing users should pick up. */
+const PREFERENCES_VERSION = 3;
+
+/**
+ * How a voice session gets started hands-free.
+ * - `wake-word`: always listening for the keyword.
+ * - `push-to-talk`: only while a hotkey is held, so nearby conversation can't trigger it.
+ * - `off`: the mic button only.
+ */
+export type VoiceActivation = 'wake-word' | 'push-to-talk' | 'off';
 
 interface PreferencesState {
   theme: AppTheme;
@@ -38,9 +50,23 @@ interface PreferencesState {
   /** Keyword that triggers voice start (Web Speech Recognition, Chrome only). */
   wakeWord: string;
   setWakeWord: (v: string) => void;
-  /** Whether the background wake-word listener is active. */
-  wakeWordEnabled: boolean;
+  /** How voice starts hands-free: wake word, push-to-talk, or not at all. */
+  voiceActivation: VoiceActivation;
+  setVoiceActivation: (v: VoiceActivation) => void;
+  /**
+   * Kept as its own action so the existing `set_wake_word_enabled` voice intent still works:
+   * it flips between the wake word and no hands-free start at all.
+   */
   setWakeWordEnabled: (v: boolean) => void;
+  /** Hotkey held down to talk, in the canonical form from `lib/voice/hotkey`. */
+  pushToTalkKey: string;
+  setPushToTalkKey: (v: string) => void;
+  /** Open a voice session automatically the first time the dashboard loads after signing in. */
+  voiceOnLogin: boolean;
+  setVoiceOnLogin: (v: boolean) => void;
+  /** Show the small on-screen badge confirming the wake-word listener is armed. */
+  wakeWordBadge: boolean;
+  setWakeWordBadge: (v: boolean) => void;
 }
 
 export const usePreferencesStore = create<PreferencesState>()(
@@ -66,9 +92,40 @@ export const usePreferencesStore = create<PreferencesState>()(
       setAutoBriefingVoice: (autoBriefingVoice) => set({ autoBriefingVoice }),
       wakeWord: 'hey nova',
       setWakeWord: (wakeWord) => set({ wakeWord }),
-      wakeWordEnabled: false,
-      setWakeWordEnabled: (wakeWordEnabled) => set({ wakeWordEnabled }),
+      voiceActivation: 'wake-word' as VoiceActivation,
+      setVoiceActivation: (voiceActivation) => set({ voiceActivation }),
+      setWakeWordEnabled: (enabled) => set({ voiceActivation: enabled ? 'wake-word' : 'off' }),
+      pushToTalkKey: DEFAULT_PUSH_TO_TALK_KEY,
+      setPushToTalkKey: (pushToTalkKey) => set({ pushToTalkKey }),
+      voiceOnLogin: false,
+      setVoiceOnLogin: (voiceOnLogin) => set({ voiceOnLogin }),
+      wakeWordBadge: true,
+      setWakeWordBadge: (wakeWordBadge) => set({ wakeWordBadge }),
     }),
-    { name: 'aph-preferences' },
+    {
+      name: 'aph-preferences',
+      version: PREFERENCES_VERSION,
+      /**
+       * v0 shipped with the wake word off by default, so anyone who used the app before then
+       * still had it disabled in localStorage even after the default flipped.
+       * v2 replaced that boolean with the three-way activation mode.
+       * v3 moved push-to-talk off Ctrl+Space, which some IMEs and Windows shortcuts swallow.
+       */
+      migrate: (persisted, version) => {
+        const state = { ...((persisted ?? {}) as Partial<PreferencesState>) } as Partial<
+          PreferencesState
+        > & { wakeWordEnabled?: boolean };
+        const wasEnabled = version < 1 ? true : state.wakeWordEnabled !== false;
+        if (version < 2) {
+          state.voiceActivation = wasEnabled ? 'wake-word' : 'off';
+          delete state.wakeWordEnabled;
+        }
+        // Only the old default is moved. A key the user picked themselves is left alone.
+        if (version < 3 && state.pushToTalkKey === 'Ctrl+Space') {
+          state.pushToTalkKey = DEFAULT_PUSH_TO_TALK_KEY;
+        }
+        return state as Partial<PreferencesState>;
+      },
+    },
   ),
 );

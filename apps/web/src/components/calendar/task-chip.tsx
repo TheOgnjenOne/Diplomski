@@ -1,4 +1,5 @@
 'use client';
+import { activeLocaleTag } from '@/lib/i18n';
 
 import type { Task } from '@aph/types';
 import { cn } from '@aph/ui';
@@ -15,7 +16,7 @@ export function TaskChip({ task, onSelect }: TaskChipProps) {
   const done = task.status === 'done';
   const aiGlow = useAiGlow('task', task.id);
   const time = task.dueDate
-    ? new Date(task.dueDate).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+    ? new Date(task.dueDate).toLocaleTimeString(activeLocaleTag(), { hour: '2-digit', minute: '2-digit' })
     : '';
 
   return (

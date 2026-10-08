@@ -135,7 +135,11 @@ export class AgentOrchestratorService {
     return lines.join('\n');
   }
 
-  /** Pre-loads tasks, today's schedule, and categories so the model rarely needs read tools. */
+  /**
+   * Pre-loads tasks, today's schedule, categories, invitations and contacts so the model rarely
+   * needs read tools. Contacts matter most: resolving a guest name like "Marko" to an email used
+   * to cost a whole tool turn mid-form, which derailed the create flow.
+   */
   private async buildContext(userId: string): Promise<string> {
     const parts: string[] = [];
     const tasks = this.registry.get('list_tasks');
@@ -146,6 +150,8 @@ export class AgentOrchestratorService {
     if (categories) parts.push((await categories.execute({ userId }, {})).observation);
     const invitations = this.registry.get('list_invitations');
     if (invitations) parts.push((await invitations.execute({ userId }, {})).observation);
+    const contacts = this.registry.get('list_contacts');
+    if (contacts) parts.push(`CONTACTS (name -> email, use these for guests/invites): ${(await contacts.execute({ userId }, {})).observation}`);
     return parts.join('\n\n') || 'No context available.';
   }
 }

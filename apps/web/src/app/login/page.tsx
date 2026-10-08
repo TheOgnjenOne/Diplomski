@@ -8,12 +8,14 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { AuthShell } from '@/components/auth/auth-shell';
-import { apiErrorMessage, loginRequest } from '@/lib/api';
+import { useT } from '@/lib/i18n';
+import { apiErrorMessage, apiErrorStatus, loginRequest } from '@/lib/api';
 import { type LoginValues, loginSchema } from '@/lib/validation/auth';
 import { useAuthStore } from '@/stores/auth.store';
 
 export default function LoginPage() {
   const router = useRouter();
+  const t = useT();
   const setSession = useAuthStore((state) => state.setSession);
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -29,7 +31,10 @@ export default function LoginPage() {
       setSession(data.accessToken, data.user);
       router.push('/dashboard');
     },
-    onError: (error) => setServerError(apiErrorMessage(error, 'Sign in failed.')),
+    // The server's 401 text is English only, so the message is chosen here, in the active language.
+    onError: (error) => setServerError(
+      apiErrorStatus(error) === 401 ? t('auth.invalidCredentials') : apiErrorMessage(error, t('auth.signInFailed')),
+    ),
   });
 
   const onSubmit = handleSubmit((values) => {
@@ -39,30 +44,42 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      eyebrow="Welcome back"
-      title="Sign in"
-      subtitle="Pick up where you left off."
+      eyebrow={t('auth.signInEyebrow')}
+      title={t('auth.signInTitle')}
+      subtitle={t('auth.signInSubtitle')}
       footer={
         <>
-          Don&apos;t have an account?{' '}
+          {t('auth.noAccount')}{' '}
           <Link href="/register" className="text-signal hover:underline">
-            Sign up
+            {t('auth.signUpLink')}
           </Link>
         </>
       }
     >
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
-        <Field label="Email" htmlFor="email" error={errors.email?.message}>
-          <Input id="email" type="email" autoComplete="email" placeholder="you@example.com"
+        <Field
+          label={t('auth.emailLabel')}
+          htmlFor="email"
+          error={errors.email?.message ? t(errors.email.message) : undefined}
+        >
+          <Input id="email" type="email" autoComplete="email" placeholder={t('auth.emailPlaceholder')}
             invalid={Boolean(errors.email)} {...register('email')} />
         </Field>
-        <Field label="Password" htmlFor="password" error={errors.password?.message}>
+        <Field
+          label={t('auth.passwordLabel')}
+          htmlFor="password"
+          error={errors.password?.message ? t(errors.password.message) : undefined}
+        >
           <Input id="password" type="password" autoComplete="current-password" placeholder="••••••••"
             invalid={Boolean(errors.password)} {...register('password')} />
         </Field>
-        {serverError && <p className="text-sm text-danger">{serverError}</p>}
+        {serverError && (
+          <p className="text-sm text-danger" role="alert">
+            {serverError}
+          </p>
+        )}
         <Button type="submit" className="w-full" loading={mutation.isPending}>
-          Sign in
+          {t('auth.signInAction')}
         </Button>
       </form>
     </AuthShell>

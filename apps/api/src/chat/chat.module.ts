@@ -6,6 +6,7 @@ import { CategoriesModule } from '../categories/categories.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ContactsModule } from '../contacts/contacts.module';
 import { UsersModule } from '../users/users.module';
+import { SearchModule } from '../search/search.module';
 import { CHAT_REPOSITORY } from './chat-repository.interface';
 import { PrismaChatRepository } from './prisma-chat.repository';
 import { ChatService } from './chat.service';
@@ -93,7 +94,19 @@ import { ListTaskGuestsTool } from './tools/list-task-guests.tool';
 import { UiDismissAlarmTool } from './tools/ui-dismiss-alarm.tool';
 import { UiSnoozeAlarmTool } from './tools/ui-snooze-alarm.tool';
 import { UiShowAvailabilityTool } from './tools/ui-show-availability.tool';
+import { UiCompareCalendarTool } from './tools/ui-compare-calendar.tool';
 import { ListSentInvitationsTool } from './tools/list-sent-invitations.tool';
+import { ListTaskInvitationsTool } from './tools/list-task-invitations.tool';
+import { AcceptTaskInvitationTool } from './tools/accept-task-invitation.tool';
+import { DeclineTaskInvitationTool } from './tools/decline-task-invitation.tool';
+import { ListContactEventsTool } from './tools/list-contact-events.tool';
+import { SearchAllTool } from './tools/search-all.tool';
+import { UiSortTasksTool } from './tools/ui-sort-tasks.tool';
+import { UiSetVoiceKeepaliveTool } from './tools/ui-set-voice-keepalive.tool';
+import { UiSetMorningBriefingTool } from './tools/ui-set-morning-briefing.tool';
+import { UiSetBriefingAutoVoiceTool } from './tools/ui-set-briefing-auto-voice.tool';
+import { UiSetWakeWordEnabledTool } from './tools/ui-set-wake-word-enabled.tool';
+import { UiSetWakeWordTool } from './tools/ui-set-wake-word.tool';
 
 /** Each tool is its own provider so Nest injects the domain service it delegates to. */
 const TOOL_CLASSES = [
@@ -175,12 +188,24 @@ const TOOL_CLASSES = [
   UiDismissAlarmTool,
   UiSnoozeAlarmTool,
   UiShowAvailabilityTool,
+  UiCompareCalendarTool,
   ListSentInvitationsTool,
+  ListTaskInvitationsTool,
+  AcceptTaskInvitationTool,
+  DeclineTaskInvitationTool,
+  ListContactEventsTool,
+  SearchAllTool,
+  UiSortTasksTool,
+  UiSetVoiceKeepaliveTool,
+  UiSetMorningBriefingTool,
+  UiSetBriefingAutoVoiceTool,
+  UiSetWakeWordEnabledTool,
+  UiSetWakeWordTool,
 ];
 
 @Module({
   // Tools reuse the existing domain services (and their IDOR scoping + limits).
-  imports: [TasksModule, CalendarModule, RemindersModule, CategoriesModule, NotificationsModule, ContactsModule, UsersModule],
+  imports: [TasksModule, CalendarModule, RemindersModule, CategoriesModule, NotificationsModule, ContactsModule, UsersModule, SearchModule],
   controllers: [ChatController],
   providers: [
     ChatService,

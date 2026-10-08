@@ -1,12 +1,20 @@
 'use client';
+import { activeLocaleTag } from '@/lib/i18n';
 
 import type { CalendarEvent } from '@aph/types';
 import { cn } from '@aph/ui';
+import { UserRound } from 'lucide-react';
 import type { CalendarItem } from '@/lib/calendar/item';
 import { type EventTemporalState, eventTemporalState } from '@/lib/calendar/status';
 import type { DragMode } from '@/hooks/use-event-drag';
 
-/** Block + time-label styling per temporal state: active = amber "in progress", past = glassy green. */
+/**
+ * Block + time-label styling per temporal state: active = amber "in progress", past = faded grey.
+ *
+ * Past events deliberately do NOT use the success green: mint/green already means "someone else
+ * invited me" on this grid, and having green mean two unrelated things made the colours unreadable.
+ * Ownership stays legible in every state through the person icon in the block body.
+ */
 const BLOCK_STYLE: Record<EventTemporalState, { owned: string; guest: string; label: string }> = {
   upcoming: {
     owned: 'border-signal/30 bg-signal/15 hover:bg-signal/25',
@@ -19,9 +27,9 @@ const BLOCK_STYLE: Record<EventTemporalState, { owned: string; guest: string; la
     label: 'text-amber',
   },
   past: {
-    owned: 'border-success/25 bg-success/10 opacity-70 hover:bg-success/15',
-    guest: 'border-success/25 bg-success/10 opacity-70 hover:bg-success/15',
-    label: 'text-success',
+    owned: 'border-border bg-muted/10 opacity-60 hover:bg-muted/15',
+    guest: 'border-border bg-muted/10 opacity-60 hover:bg-muted/15',
+    label: 'text-muted',
   },
 };
 
@@ -57,7 +65,7 @@ export function TimeGridEventBlock({
   const owned = item.event.isOwner;
   const state = eventTemporalState(item.event.startTime, item.event.endTime, now);
   const style = BLOCK_STYLE[state];
-  const startLabel = new Date(item.event.startTime).toLocaleTimeString('en-US', {
+  const startLabel = new Date(item.event.startTime).toLocaleTimeString(activeLocaleTag(), {
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -79,7 +87,12 @@ export function TimeGridEventBlock({
 
   const body = (
     <>
-      <span className={cn('block truncate font-mono text-[0.65rem]', style.label)}>{startLabel}</span>
+      <span className={cn('flex items-center gap-1 truncate font-mono text-[0.65rem]', style.label)}>
+        {/* Guest events are marked, not just tinted — the tint alone disappears once an event is
+            active or past, since those states share one colour for owner and guest alike. */}
+        {!owned && <UserRound className="size-2.5 shrink-0" aria-hidden />}
+        {startLabel}
+      </span>
       <span
         className={cn(
           'block truncate font-medium text-foreground/90',

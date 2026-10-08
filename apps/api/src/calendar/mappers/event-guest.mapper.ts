@@ -1,5 +1,5 @@
-import type { EventGuest, Invitation } from '@aph/types';
-import type { GuestWithEvent, GuestWithUser } from '../event-guest-repository.interface';
+import type { EventGuest, EventSentInvitation, Invitation } from '@aph/types';
+import type { GuestSent, GuestWithEvent, GuestWithUser } from '../event-guest-repository.interface';
 import { toCalendarEventDto } from './calendar-event.mapper';
 
 /** Maps a guest row (joined with its user) to the public contract. */
@@ -21,6 +21,23 @@ export function toInvitationDto(guest: GuestWithEvent): Invitation {
     status: guest.status,
     event: toCalendarEventDto(guest.event, guest.userId),
     organizer: { email: guest.event.user.email, fullName: guest.event.user.fullName },
+    createdAt: guest.createdAt.toISOString(),
+  };
+}
+
+/** Maps a guest row (joined with the invitee + a slim event projection) to the organizer's view. */
+export function toEventSentInvitationDto(guest: GuestSent): EventSentInvitation {
+  return {
+    id: guest.id,
+    status: guest.status,
+    event: {
+      id: guest.event.id,
+      title: guest.event.title,
+      startTime: guest.event.startTime.toISOString(),
+      endTime: guest.event.endTime.toISOString(),
+      isAllDay: guest.event.isAllDay,
+    },
+    invitee: { email: guest.user.email, fullName: guest.user.fullName },
     createdAt: guest.createdAt.toISOString(),
   };
 }

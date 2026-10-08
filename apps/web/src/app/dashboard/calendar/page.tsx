@@ -22,7 +22,7 @@ import { useInvitations } from '@/hooks/use-invitations';
 import { useTasks } from '@/hooks/use-tasks';
 import { useUiIntent } from '@/hooks/use-ui-intent';
 import { buildItemMap, buildTaskMap, type CalendarItem } from '@/lib/calendar/item';
-import { useT } from '@/lib/i18n';
+import { activeLocaleTag, useT } from '@/lib/i18n';
 import { buildMonthGrid } from '@/lib/calendar/month';
 import type { Task } from '@aph/types';
 import type { EventFormPrefill } from '@/components/calendar/event-form-dialog';
@@ -50,7 +50,6 @@ export default function CalendarPage() {
   const events = useCalendarEvents();
   const invitations = useInvitations();
   const tasks = useTasks({});
-  const people = useCalendarPeople(cursor);
 
   const weeks = useMemo(
     () => (view === 'month' ? buildMonthGrid(cursor.getFullYear(), cursor.getMonth()) : []),
@@ -60,6 +59,8 @@ export default function CalendarPage() {
     () => (view === 'week' ? buildWeekDays(cursor) : view === 'day' ? buildSingleDay(cursor) : []),
     [view, cursor],
   );
+  const dayDates = useMemo(() => days.map((d) => d.date), [days]);
+  const people = useCalendarPeople(dayDates);
   const itemMap = useMemo(
     () => buildItemMap(events.data ?? [], invitations.data ?? []),
     [events.data, invitations.data],
@@ -79,10 +80,10 @@ export default function CalendarPage() {
   useEffect(() => {
     const allEvents = events.data ?? [];
     const dateLabel = view === 'week'
-      ? `week of ${days[0]?.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) ?? ''}`
+      ? `week of ${days[0]?.date.toLocaleDateString(activeLocaleTag(), { month: 'short', day: 'numeric' }) ?? ''}`
       : view === 'day'
-      ? cursor.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
-      : `${cursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}`;
+      ? cursor.toLocaleDateString(activeLocaleTag(), { weekday: 'long', month: 'short', day: 'numeric' })
+      : `${cursor.toLocaleDateString(activeLocaleTag(), { month: 'long', year: 'numeric' })}`;
     const visibleCount = view === 'month'
       ? allEvents.length
       : allEvents.filter((e) => {
@@ -171,11 +172,12 @@ export default function CalendarPage() {
     const d = new Date(intent.date);
     if (!isNaN(d.getTime())) setCursor(d);
   });
-  // Visualise a contact's availability: jump to the day and overlay their busy blocks (BUG-12).
+  // Visualise a contact's availability: jump to the day (or week, for a multi-day range) and
+  // overlay their busy blocks across every visible day (BUG-12).
   useUiIntent('show_availability', (intent) => {
     const d = new Date(intent.date);
     if (!isNaN(d.getTime())) setCursor(d);
-    setView('day');
+    setView(intent.endDate && intent.endDate !== intent.date ? 'week' : 'day');
     people.peopleProps.onAdd(intent.email);
   });
   const openDelete = (item: CalendarItem): void => {
@@ -244,8 +246,7 @@ export default function CalendarPage() {
                       days={days}
                       itemMap={itemMap}
                       taskMap={taskMap}
-                      busy={people.busy}
-                      busyDayKey={people.busyDayKey}
+                      busyByDay={people.busyByDay}
                       personLabel={people.personLabel}
                       onSelectItem={setDetail}
                       onSelectTask={setTaskForm}
@@ -256,7 +257,8 @@ export default function CalendarPage() {
                 </div>
               )}
               <CalendarLegend
-                showPeople={people.peopleProps.people.length > 0 && view !== 'month'}
+                showPeople={people.peopleProps.people.length > 0}
+                showTimeStates={view !== 'month'}
               />
             </>
           )
@@ -264,7 +266,10 @@ export default function CalendarPage() {
       </div>
 
       <div className="mt-6">
-        <ContactEventsPanel />
+        <ContactEventsPanel
+          onCopy={(prefill) => setForm({ event: null, date: null, prefill })}
+          onEdit={(event) => setForm({ event, date: null })}
+        />
       </div>
 
       <EventDetailDialog

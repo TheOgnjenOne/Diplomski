@@ -27,7 +27,7 @@ export function InvitationsBanner({ invitations }: { invitations: Invitation[] }
           <div className="rounded-2xl border border-signal/25 bg-signal/5 p-4">
             <p className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.15em] text-signal">
               <Mail className="size-4" />
-              Invitations ({invitations.length})
+              {t('calendar.invitations')} ({invitations.length})
             </p>
             <ul className="mt-3 space-y-2">
               {invitations.map((invitation) => (

@@ -6,8 +6,10 @@ import { AnimatePresence, motion, useDragControls, type TargetAndTransition, typ
 import { ChevronDown, ChevronUp, GripHorizontal, PhoneOff, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import { ActionChip } from '@/components/chat/action-chip';
+import { useT } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences.store';
 import { useVoiceStore } from '@/stores/voice.store';
+import { formatCombo } from '@/lib/voice/hotkey';
 import { TONE_COLOR } from '@/lib/voice/tone';
 import type { VoiceLine, VoiceStatus } from '@/hooks/use-gemini-live';
 
@@ -24,11 +26,12 @@ interface VoiceWidgetProps {
   onClose: () => void;
 }
 
-const STATUS_LABEL: Record<WidgetStatus, string> = {
-  connecting: 'Connecting…',
-  listening: 'Listening…',
-  speaking: 'Speaking…',
-  error: 'Something went wrong',
+/** Translation keys, not literals: the panel is visible in both languages. */
+const STATUS_KEY: Record<WidgetStatus, string> = {
+  connecting: 'voice.widget.connecting',
+  listening: 'voice.widget.listening',
+  speaking: 'voice.widget.speaking',
+  error: 'voice.widget.error',
 };
 
 const ORB_STYLE: Record<WidgetStatus, string> = {
@@ -151,8 +154,17 @@ export function VoiceBackground({ status }: { status: WidgetStatus }) {
 export function VoiceWidget(props: VoiceWidgetProps) {
   const { status, errorMessage, lines, liveUser, liveModel, actions, activeTool, onClose } = props;
   const [minimized, setMinimized] = useState(false);
-  const { voiceBgMode } = usePreferencesStore();
+  const t = useT();
+  const { voiceBgMode, voiceActivation, pushToTalkKey } = usePreferencesStore();
+  const held = useVoiceStore((s) => s.pushToTalkHeld);
   const dragControls = useDragControls();
+
+  /**
+   * In push-to-talk the mic is muted between holds, so "Listening…" is a lie the rest of the
+   * time — the panel looked identical whether or not anything was being sent, which is why a
+   * released key felt like a broken one.
+   */
+  const idleHold = voiceActivation === 'push-to-talk' && !held && status !== 'connecting';
 
   const entries: VoiceLine[] = [...lines];
   if (liveUser) entries.push({ role: 'user', text: liveUser });
@@ -178,7 +190,7 @@ export function VoiceWidget(props: VoiceWidgetProps) {
         working ? 'border-signal/50 ai-glow' : 'border-border',
       )}
       role="status"
-      aria-label="Voice mode"
+      aria-label={t('voice.widget.panelLabel')}
     >
       {/* Voice background effect (aura mode — expanded glow rings around the widget) */}
       {voiceBgMode === 'aura' && (
@@ -198,6 +210,7 @@ export function VoiceWidget(props: VoiceWidgetProps) {
       {/* Drag handle bar */}
       <div
         className="flex cursor-grab items-center justify-center py-1.5 active:cursor-grabbing"
+        title={t('voice.widget.dragHint')}
         onPointerDown={(e) => dragControls.start(e)}
       >
         <GripHorizontal className="size-4 text-muted/40" />
@@ -225,18 +238,26 @@ export function VoiceWidget(props: VoiceWidgetProps) {
           </div>
           <div className="min-w-0 flex-1">
             <p className={cn('truncate text-sm font-semibold', status === 'error' && 'text-danger')}>
-              {working ? 'Working…' : STATUS_LABEL[status]}
+              {working
+                ? t('voice.widget.working')
+                : idleHold && status === 'listening'
+                  ? t('voice.widget.micOff')
+                  : t(STATUS_KEY[status])}
             </p>
             <p className="truncate font-mono text-[0.65rem] text-muted">
-              {working ? activeTool : 'live voice · keep using the app'}
+              {working
+                ? activeTool
+                : idleHold && status !== 'error'
+                  ? t('voice.widget.holdToTalk').replace('{key}', formatCombo(pushToTalkKey))
+                  : t('voice.widget.subtitle')}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setMinimized((m) => !m)}
-              title={minimized ? 'Expand' : 'Minimize'}
-              aria-label={minimized ? 'Expand voice panel' : 'Minimize voice panel'}
+              title={minimized ? t('voice.widget.expand') : t('voice.widget.minimize')}
+              aria-label={minimized ? t('voice.widget.expandPanel') : t('voice.widget.minimizePanel')}
               className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-elevated hover:text-foreground"
             >
               {minimized ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
@@ -244,8 +265,8 @@ export function VoiceWidget(props: VoiceWidgetProps) {
             <button
               type="button"
               onClick={onClose}
-              title="End voice session"
-              aria-label="End voice session"
+              title={t('voice.widget.endSession')}
+              aria-label={t('voice.widget.endSession')}
               className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-danger/10 text-danger transition-colors hover:bg-danger/20"
             >
               <PhoneOff className="size-4" />
@@ -279,7 +300,7 @@ export function VoiceWidget(props: VoiceWidgetProps) {
                       )}
                     >
                       <span className="font-mono text-[0.6rem] uppercase tracking-wider text-muted/70">
-                        {line.role === 'user' ? 'you ' : 'ai '}
+                        {line.role === 'user' ? t('voice.widget.you') : t('voice.widget.ai')}
                       </span>
                       {line.text}
                     </p>

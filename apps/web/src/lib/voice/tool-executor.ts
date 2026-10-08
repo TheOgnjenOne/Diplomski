@@ -12,13 +12,15 @@ import {
   type UpdateTaskRequest,
 } from '@aph/types';
 import { createCategory, deleteCategory, fetchCategories, updateCategory } from '@/lib/api/categories';
-import { createEvent, deleteEvent, fetchEvents, fetchFreeBusy, fetchGuests, fetchInvitations, inviteGuest, removeGuest, respondInvitation, updateEvent } from '@/lib/api/calendar';
+import { createEvent, deleteEvent, fetchContactEvents, fetchEvents, fetchFreeBusy, fetchGuests, fetchInvitations, inviteGuest, removeGuest, respondInvitation, updateEvent } from '@/lib/api/calendar';
 import { apiErrorMessage } from '@/lib/api/errors';
 import { fetchNotifications, markAllNotificationsRead, markNotificationRead } from '@/lib/api/notifications';
 import { createReminder, deleteReminder, fetchReminders, updateReminder } from '@/lib/api/reminders';
-import { createTask, createTaskUpdate, deleteTask, fetchTaskGuests, fetchTaskSentInvitations, fetchTasks, inviteTaskGuest, updateTask, updateTaskStatus } from '@/lib/api/tasks';
+import { createTask, createTaskUpdate, deleteTask, fetchTaskGuests, fetchTaskInvitations, fetchTaskSentInvitations, fetchTasks, inviteTaskGuest, respondTaskInvitation, updateTask, updateTaskStatus } from '@/lib/api/tasks';
 import { deleteChatSession } from '@/lib/api/chat';
 import { acceptContact, declineContact, deleteContact, fetchContacts, patchContact, searchContacts, sendContactRequest } from '@/lib/api/contacts';
+import { searchAll } from '@/lib/api/search';
+import { isDateField, normalizeDateTime, type NormalizedDate } from '@/lib/voice/dates';
 import { useLocaleStore } from '@/stores/locale.store';
 import { updateProfileRequest } from '@/lib/api/auth';
 import { useAuthStore } from '@/stores/auth.store';
@@ -38,10 +40,31 @@ const asString = (value: unknown): string | undefined =>
 const asBoolean = (value: unknown): boolean | undefined =>
   typeof value === 'boolean' ? value : undefined;
 
+/** Form-field value as the dialogs expect it: a string, with booleans/numbers coerced. */
+const asFieldValue = (value: unknown): string | undefined => {
+  if (typeof value === 'string') return value.trim() !== '' ? value : undefined;
+  if (typeof value === 'boolean' || typeof value === 'number') return String(value);
+  return undefined;
+};
+
 const asOneOf = <T extends string>(value: unknown, allowed: readonly T[]): T | undefined =>
   typeof value === 'string' && (allowed as readonly string[]).includes(value)
     ? (value as T)
     : undefined;
+
+/**
+ * A date/time argument on its way to the API, normalized exactly like a form fill: a bare day
+ * means local midnight (not UTC midnight, which landed events two hours off), and an unusable
+ * value fails the tool call here instead of reaching the backend as an opaque 400.
+ */
+const asDateArg = (value: unknown): NormalizedDate | undefined => {
+  const text = asString(value);
+  return text === undefined ? undefined : normalizeDateTime(text);
+};
+
+/** The ISO value of a normalized date argument, or undefined when absent or rejected. */
+const dateIso = (date: NormalizedDate | undefined): string | undefined =>
+  date && date.ok ? date.iso : undefined;
 
 const ok = (
   tool: AgentToolName,
@@ -86,6 +109,9 @@ const eventBrief = (e: CalendarEvent): Record<string, unknown> => ({
   location: e.location,
 });
 
+/** Longest availability window one call may scan — matches the API's own cap (two months). */
+const MAX_AVAILABILITY_DAYS = 62;
+
 /** Local YYYY-MM-DD of an ISO timestamp — matches the backend's local-day convention. */
 const localDay = (iso: string): string => {
   const d = new Date(iso);
@@ -99,12 +125,14 @@ const HANDLERS: Record<AgentToolName, Handler> = {
   create_task: async (args) => {
     const title = asString(args.title);
     if (!title) return fail('create_task', 'Parameter "title" is required.');
+    const dueDate = asDateArg(args.due_date);
+    if (dueDate && !dueDate.ok) return fail('create_task', `due_date: ${dueDate.error}`);
     const task = await createTask({
       title,
       description: asString(args.description) ?? null,
       priority: asOneOf(args.priority, TASK_PRIORITIES),
       status: asOneOf(args.status, TASK_STATUSES),
-      dueDate: asString(args.due_date) ?? null,
+      dueDate: dateIso(dueDate) ?? null,
       categoryId: asString(args.category_id) ?? null,
       showOnCalendar: asBoolean(args.show_on_calendar),
       isPrivate: asBoolean(args.is_private),
@@ -120,8 +148,10 @@ const HANDLERS: Record<AgentToolName, Handler> = {
     if (title) body.title = title;
     const description = asString(args.description);
     if (description) body.description = description;
-    const dueDate = asString(args.due_date);
-    if (dueDate) body.dueDate = dueDate;
+    const dueDate = asDateArg(args.due_date);
+    if (dueDate && !dueDate.ok) return fail('update_task', `due_date: ${dueDate.error}`);
+    const dueIso = dateIso(dueDate);
+    if (dueIso) body.dueDate = dueIso;
     const priority = asOneOf(args.priority, TASK_PRIORITIES);
     if (priority) body.priority = priority;
     const categoryId = asString(args.category_id);
@@ -151,21 +181,27 @@ const HANDLERS: Record<AgentToolName, Handler> = {
   },
   create_calendar_event: async (args) => {
     const title = asString(args.title);
-    const startTime = asString(args.start_time);
-    const endTime = asString(args.end_time);
+    const startTime = asDateArg(args.start_time);
+    const endTime = asDateArg(args.end_time);
     if (!title || !startTime || !endTime) {
       return fail('create_calendar_event', 'Parameters "title", "start_time" and "end_time" are required.');
     }
+    if (!startTime.ok) return fail('create_calendar_event', `start_time: ${startTime.error}`);
+    if (!endTime.ok) return fail('create_calendar_event', `end_time: ${endTime.error}`);
+    const recurrenceUntilArg = asDateArg(args.recurrence_until);
+    if (recurrenceUntilArg && !recurrenceUntilArg.ok) {
+      return fail('create_calendar_event', `recurrence_until: ${recurrenceUntilArg.error}`);
+    }
     const event = await createEvent({
       title,
-      startTime,
-      endTime,
+      startTime: startTime.iso,
+      endTime: endTime.iso,
       location: asString(args.location) ?? null,
       description: asString(args.description) ?? null,
       isAllDay: asBoolean(args.is_all_day),
       isPrivate: asBoolean(args.is_private),
       recurrenceRule: asString(args.recurrence_rule) ?? null,
-      recurrenceUntil: asString(args.recurrence_until) ?? null,
+      recurrenceUntil: dateIso(recurrenceUntilArg) ?? null,
     });
     return ok('create_calendar_event', `Scheduled event '${event.title}'.`, eventBrief(event), 'event', event.id);
   },
@@ -176,18 +212,24 @@ const HANDLERS: Record<AgentToolName, Handler> = {
     const body: UpdateCalendarEventRequest = {};
     const title = asString(args.title);
     if (title) body.title = title;
-    const startTime = asString(args.start_time);
-    if (startTime) body.startTime = startTime;
-    const endTime = asString(args.end_time);
-    if (endTime) body.endTime = endTime;
+    const startTime = asDateArg(args.start_time);
+    if (startTime && !startTime.ok) return fail('update_calendar_event', `start_time: ${startTime.error}`);
+    const startIso = dateIso(startTime);
+    if (startIso) body.startTime = startIso;
+    const endTime = asDateArg(args.end_time);
+    if (endTime && !endTime.ok) return fail('update_calendar_event', `end_time: ${endTime.error}`);
+    const endIso = dateIso(endTime);
+    if (endIso) body.endTime = endIso;
     const location = asString(args.location);
     if (location) body.location = location;
     const description = asString(args.description);
     if (description) body.description = description;
     const recurrenceRule = asString(args.recurrence_rule);
     if (recurrenceRule !== undefined) body.recurrenceRule = recurrenceRule;
-    const recurrenceUntil = asString(args.recurrence_until);
-    if (recurrenceUntil !== undefined) body.recurrenceUntil = recurrenceUntil;
+    const recurrenceUntil = asDateArg(args.recurrence_until);
+    if (recurrenceUntil && !recurrenceUntil.ok) return fail('update_calendar_event', `recurrence_until: ${recurrenceUntil.error}`);
+    const untilIso = dateIso(recurrenceUntil);
+    if (untilIso !== undefined) body.recurrenceUntil = untilIso;
     const isAllDay = asBoolean(args.is_all_day);
     if (isAllDay !== undefined) body.isAllDay = isAllDay;
     const isPrivate = asBoolean(args.is_private);
@@ -247,8 +289,10 @@ const HANDLERS: Record<AgentToolName, Handler> = {
     const id = asString(args.reminder_id);
     if (!id) return fail('update_reminder', 'Parameter "reminder_id" is required.');
     const body: UpdateReminderRequest = {};
-    const reminderTime = asString(args.reminder_time);
-    if (reminderTime) body.reminderTime = reminderTime;
+    const reminderTime = asDateArg(args.reminder_time);
+    if (reminderTime && !reminderTime.ok) return fail('update_reminder', `reminder_time: ${reminderTime.error}`);
+    const reminderIso = dateIso(reminderTime);
+    if (reminderIso) body.reminderTime = reminderIso;
     const taskId = asString(args.task_id);
     if (taskId) body.taskId = taskId;
     const eventId = asString(args.event_id);
@@ -285,14 +329,15 @@ const HANDLERS: Record<AgentToolName, Handler> = {
   create_reminder: async (args) => {
     const taskId = asString(args.task_id);
     const eventId = asString(args.event_id);
-    const reminderTime = asString(args.reminder_time);
+    const reminderTime = asDateArg(args.reminder_time);
     if (!reminderTime) return fail('create_reminder', 'Parameter "reminder_time" is required.');
+    if (!reminderTime.ok) return fail('create_reminder', `reminder_time: ${reminderTime.error}`);
     if (!taskId && !eventId) return fail('create_reminder', 'Provide "task_id" or "event_id".');
     if (taskId && eventId) return fail('create_reminder', 'Provide only one of "task_id" or "event_id".');
     const reminder = await createReminder({
       taskId,
       eventId,
-      reminderTime,
+      reminderTime: reminderTime.iso,
       message: asString(args.message) ?? null,
       channelInApp: asBoolean(args.channel_in_app),
       channelEmail: asBoolean(args.channel_email),
@@ -369,7 +414,17 @@ const HANDLERS: Record<AgentToolName, Handler> = {
     const query = asString(args.query);
     if (!query || query.trim().length < 2) return fail('search_contacts', 'Parameter "query" must be at least 2 characters.');
     const results = await searchContacts(query);
-    useUiIntentStore.getState().dispatch({ type: 'search_contacts', query });
+    // Read-only on purpose: this used to also dispatch a 'search_contacts' intent, which routes to
+    // the contacts page and destroys an open create/edit form mid-fill. ui_search_contacts is the
+    // explicit "take me to contacts" tool.
+    if (results.length === 0) {
+      return ok('search_contacts', `No user found for "${query}".`, {
+        results: [],
+        next_step:
+          'Do not navigate to the contacts page and do not invent an email. Ask the user for this' +
+          " person's email address, or offer to continue without them.",
+      });
+    }
     return ok('search_contacts', `Found ${results.length} result(s) for "${query}".`, {
       results: results.map((r) => ({
         user_id: r.user.id,
@@ -469,24 +524,44 @@ const HANDLERS: Record<AgentToolName, Handler> = {
     const from = startD <= endD ? startD : endD;
     const to = startD <= endD ? endD : startD;
     const days: string[] = [];
-    for (let d = new Date(from.getFullYear(), from.getMonth(), from.getDate()); d <= to && days.length < 14; d.setDate(d.getDate() + 1)) {
+    for (
+      let d = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+      d <= to && days.length < MAX_AVAILABILITY_DAYS;
+      d.setDate(d.getDate() + 1)
+    ) {
       days.push(localDay(d.toISOString()));
     }
-    const perDay = await Promise.all(
-      days.map(async (day) => {
-        const r = await fetchFreeBusy(email, new Date(day).toISOString());
-        return { date: day, fullName: r.fullName, busy: r.busy };
-      }),
+    // One request for the whole window. The old loop fired one request per day, so a month meant
+    // 31 round trips — and that cost is why long ranges silently collapsed to a single day.
+    const result = await fetchFreeBusy(
+      email,
+      new Date(days[0]).toISOString(),
+      new Date(days[days.length - 1]).toISOString(),
     );
-    const name = perDay.find((d) => d.fullName)?.fullName ?? email;
-    const totalBusy = perDay.reduce((s, d) => s + d.busy.length, 0);
+    const name = result.fullName ?? email;
+    const totalBusy = result.busy.length;
     if (days.length === 1) {
       return ok('get_availability', totalBusy === 0 ? `${name} is free on ${days[0]}.` : `${totalBusy} busy block(s) for ${name}.`, {
-        email, date: days[0], busy: perDay[0].busy,
+        email, date: days[0], busy: result.busy,
       });
     }
+    const byDay = days.map((day) => {
+      const dayStart = new Date(day);
+      const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+      return {
+        date: day,
+        busy: result.busy.filter(
+          (b) => new Date(b.startTime) < dayEnd && new Date(b.endTime) > dayStart,
+        ),
+      };
+    });
     return ok('get_availability', `${name}: ${totalBusy} busy block(s) over ${days.length} days.`, {
-      email, start_date: days[0], end_date: days[days.length - 1], by_day: perDay,
+      email,
+      full_name: result.fullName,
+      start_date: days[0],
+      end_date: days[days.length - 1],
+      by_day: byDay,
+      free_days: byDay.filter((d) => d.busy.length === 0).map((d) => d.date),
     });
   },
 
@@ -594,8 +669,17 @@ const HANDLERS: Record<AgentToolName, Handler> = {
   },
   ui_fill_field: async (args) => {
     const field = asString(args.field);
-    const value = asString(args.value) ?? '';
+    // The model often sends booleans/numbers for fields like reminder_enabled or reminder_offset;
+    // coerce them the same way ui_fill_fields does, or the value would be silently dropped.
+    const raw = asFieldValue(args.value) ?? '';
     if (!field) return fail('ui_fill_field', 'Parameter "field" is required.');
+    // A date the form cannot read must fail loudly here — writing it anyway put NaN in the input
+    // while telling the model the field was filled.
+    const normalized: NormalizedDate = isDateField(field)
+      ? normalizeDateTime(raw)
+      : { ok: true, iso: raw };
+    if (!normalized.ok) return fail('ui_fill_field', `${field}: ${normalized.error}`);
+    const value = normalized.iso;
     useUiIntentStore.getState().dispatch({ type: 'fill_field', field, value });
     return ok('ui_fill_field', `Filled "${field}".`, { field, value });
   },
@@ -605,13 +689,41 @@ const HANDLERS: Record<AgentToolName, Handler> = {
       return fail('ui_fill_fields', 'Parameter "fields" must be an object mapping field name to value.');
     }
     const fields: Record<string, string> = {};
+    const rejected: string[] = [];
     for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-      if (typeof value === 'string') fields[key] = value;
-      else if (typeof value === 'number' || typeof value === 'boolean') fields[key] = String(value);
+      const text = asFieldValue(value);
+      if (text === undefined) continue;
+      if (isDateField(key)) {
+        const normalized = normalizeDateTime(text);
+        // One bad date must not cost the user the other fields in the batch: fill what is valid,
+        // and report exactly which value was refused so the model can re-send just that one.
+        if (!normalized.ok) rejected.push(`${key}: ${normalized.error}`);
+        else fields[key] = normalized.iso;
+        continue;
+      }
+      fields[key] = text;
     }
-    if (Object.keys(fields).length === 0) return fail('ui_fill_fields', 'Provide at least one field with a value.');
+    if (Object.keys(fields).length === 0) {
+      return fail(
+        'ui_fill_fields',
+        rejected.length > 0 ? rejected.join(' ') : 'Provide at least one field with a value.',
+      );
+    }
     useUiIntentStore.getState().dispatch({ type: 'fill_fields', fields });
-    return ok('ui_fill_fields', `Filled ${Object.keys(fields).length} field(s).`, { fields });
+    const filled = Object.keys(fields);
+    if (rejected.length > 0) {
+      return {
+        action: { tool: 'ui_fill_fields', ok: true, summary: `Filled ${filled.length} field(s), ${rejected.length} rejected.` },
+        response: {
+          status: 'partial',
+          filled_fields: filled,
+          rejected: rejected.join(' '),
+          message: 'Some values were not accepted — re-send only those, then continue.',
+          fields,
+        },
+      };
+    }
+    return ok('ui_fill_fields', `Filled ${filled.length} field(s).`, { filled_fields: filled, fields });
   },
   ui_submit_form: async () => {
     useUiIntentStore.getState().dispatch({ type: 'submit_form' });
@@ -628,6 +740,17 @@ const HANDLERS: Record<AgentToolName, Handler> = {
     const query = asString(args.query) ?? '';
     useUiIntentStore.getState().dispatch({ type: 'search_contacts', query });
     return ok('ui_search_contacts', `Contacts search set to "${query}".`, { query });
+  },
+  ui_compare_calendar: async (args) => {
+    const email = asString(args.email)?.trim();
+    if (!email) return fail('ui_compare_calendar', 'Parameter "email" is required.');
+    useUiIntentStore.getState().dispatch({ type: 'compare_calendar', email });
+    return ok('ui_compare_calendar', `Comparing calendars with ${email}.`, {
+      email,
+      note:
+        'The panel can only select accepted contacts who share their calendar. If it cannot, it says' +
+        ' so on screen — do not claim the comparison is showing.',
+    });
   },
   ui_switch_locale: async (args) => {
     const locale = asString(args.locale);
@@ -796,6 +919,90 @@ const HANDLERS: Record<AgentToolName, Handler> = {
     if (!id) return fail('delete_chat_session', 'Parameter "session_id" is required.');
     await deleteChatSession(id);
     return ok('delete_chat_session', 'Deleted chat session.', { deleted_id: id });
+  },
+  list_task_invitations: async () => {
+    const invitations = await fetchTaskInvitations();
+    return ok('list_task_invitations', `Listed ${invitations.length} task invitation(s).`, {
+      invitations: invitations.map((inv) => ({
+        id: inv.id,
+        status: inv.status,
+        task_title: inv.task.title,
+        assigned_by: inv.organizer.fullName ?? inv.organizer.email,
+      })),
+    });
+  },
+  accept_task_invitation: async (args) => {
+    const id = asString(args.invitation_id);
+    if (!id) return fail('accept_task_invitation', 'Parameter "invitation_id" is required.');
+    const inv = await respondTaskInvitation(id, 'accepted');
+    return ok('accept_task_invitation', `Accepted invitation to collaborate on "${inv.task.title}".`, { invitation_id: id });
+  },
+  decline_task_invitation: async (args) => {
+    const id = asString(args.invitation_id);
+    if (!id) return fail('decline_task_invitation', 'Parameter "invitation_id" is required.');
+    const inv = await respondTaskInvitation(id, 'declined');
+    return ok('decline_task_invitation', `Declined invitation to collaborate on "${inv.task.title}".`, { invitation_id: id });
+  },
+  list_contact_events: async (args) => {
+    const email = asString(args.email);
+    if (!email) return fail('list_contact_events', 'Parameter "email" is required.');
+    const contacts = await fetchContacts();
+    const match = contacts.find((c) => c.status === 'accepted' && c.user.email.toLowerCase() === email.toLowerCase());
+    if (!match) return fail('list_contact_events', `"${email}" is not a connected contact.`);
+    const events = await fetchContactEvents(match.user.id);
+    return ok('list_contact_events', `${events.length} public event(s) for ${match.user.fullName ?? email}.`, {
+      events: events.map(eventBrief),
+    });
+  },
+  search_all: async (args) => {
+    const query = asString(args.query);
+    if (!query) return fail('search_all', 'Parameter "query" is required.');
+    const result = await searchAll(query);
+    return ok(
+      'search_all',
+      `Found ${result.tasks.length + result.events.length + result.reminders.length} result(s) for "${query}".`,
+      {
+        tasks: result.tasks.map(taskBrief),
+        events: result.events.map(eventBrief),
+        reminders: result.reminders.map((r) => ({ id: r.id, message: r.message, reminder_time: r.reminderTime })),
+      },
+    );
+  },
+  ui_sort_tasks: async (args) => {
+    const order = asOneOf(args.order, ['asc', 'desc', 'none'] as const);
+    if (!order) return fail('ui_sort_tasks', 'Parameter "order" must be "asc", "desc", or "none".');
+    useUiIntentStore.getState().dispatch({ type: 'sort_tasks', order });
+    return ok('ui_sort_tasks', order === 'none' ? 'Cleared task sort.' : `Tasks sorted by date (${order}).`, { order });
+  },
+  ui_set_voice_keepalive: async (args) => {
+    const enabled = asBoolean(args.enabled);
+    if (enabled === undefined) return fail('ui_set_voice_keepalive', 'Parameter "enabled" must be a boolean.');
+    usePreferencesStore.getState().setKeepaliveEnabled(enabled);
+    return ok('ui_set_voice_keepalive', `Voice keepalive ${enabled ? 'enabled' : 'disabled'}.`, { enabled });
+  },
+  ui_set_morning_briefing: async (args) => {
+    const enabled = asBoolean(args.enabled);
+    if (enabled === undefined) return fail('ui_set_morning_briefing', 'Parameter "enabled" must be a boolean.');
+    usePreferencesStore.getState().setAutoBriefingEnabled(enabled);
+    return ok('ui_set_morning_briefing', `Morning briefing ${enabled ? 'enabled' : 'disabled'}.`, { enabled });
+  },
+  ui_set_briefing_auto_voice: async (args) => {
+    const enabled = asBoolean(args.enabled);
+    if (enabled === undefined) return fail('ui_set_briefing_auto_voice', 'Parameter "enabled" must be a boolean.');
+    usePreferencesStore.getState().setAutoBriefingVoice(enabled);
+    return ok('ui_set_briefing_auto_voice', `Auto-start voice after briefing ${enabled ? 'enabled' : 'disabled'}.`, { enabled });
+  },
+  ui_set_wake_word_enabled: async (args) => {
+    const enabled = asBoolean(args.enabled);
+    if (enabled === undefined) return fail('ui_set_wake_word_enabled', 'Parameter "enabled" must be a boolean.');
+    usePreferencesStore.getState().setWakeWordEnabled(enabled);
+    return ok('ui_set_wake_word_enabled', `Wake word ${enabled ? 'enabled' : 'disabled'}.`, { enabled });
+  },
+  ui_set_wake_word: async (args) => {
+    const word = asString(args.word);
+    if (!word) return fail('ui_set_wake_word', 'Parameter "word" is required.');
+    usePreferencesStore.getState().setWakeWord(word);
+    return ok('ui_set_wake_word', `Wake word set to "${word}".`, { word });
   },
 };
 

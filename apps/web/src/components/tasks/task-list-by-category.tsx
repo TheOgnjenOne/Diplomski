@@ -11,6 +11,7 @@ import { useT, useLocaleTag } from '@/lib/i18n';
 
 interface TaskRowProps {
   task: Task;
+  showCategory: boolean;
   onEdit: (task: Task) => void;
   onDelete: (task: Task) => void;
   onStatusChange: (task: Task, status: TaskStatus) => void;
@@ -18,7 +19,7 @@ interface TaskRowProps {
   onOpenUpdates: (task: Task) => void;
 }
 
-function TaskRow({ task, onEdit, onDelete, onStatusChange, onRemind, onOpenUpdates }: TaskRowProps) {
+function TaskRow({ task, showCategory, onEdit, onDelete, onStatusChange, onRemind, onOpenUpdates }: TaskRowProps) {
   const t = useT();
   const localeTag = useLocaleTag();
   const aiGlow = useAiGlow('task', task.id);
@@ -56,6 +57,12 @@ function TaskRow({ task, onEdit, onDelete, onStatusChange, onRemind, onOpenUpdat
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
+        {showCategory && task.category && (
+          <span className="hidden items-center gap-1.5 rounded-full border border-border bg-elevated/60 px-2 py-0.5 font-mono text-[0.65rem] text-muted sm:flex">
+            <span className="size-1.5 rounded-full" style={{ backgroundColor: task.category.color }} />
+            {task.category.name}
+          </span>
+        )}
         {task.dueDate && (
           <span className={cn('flex items-center gap-1 font-mono text-xs', overdue ? 'text-danger' : 'text-muted')}>
             <CalendarClock className="size-3" />
@@ -78,8 +85,8 @@ function TaskRow({ task, onEdit, onDelete, onStatusChange, onRemind, onOpenUpdat
         <button
           type="button"
           onClick={() => onOpenUpdates(task)}
-          aria-label="View updates"
-          title="View updates"
+          aria-label={t('a11y.viewUpdates')}
+          title={t('a11y.viewUpdates')}
           className={cn(
             'relative flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs transition-colors hover:bg-signal/10 hover:text-signal',
             task.updatesCount > 0 ? 'text-signal' : 'text-muted opacity-0 group-hover:opacity-100 focus:opacity-100',
@@ -95,8 +102,8 @@ function TaskRow({ task, onEdit, onDelete, onStatusChange, onRemind, onOpenUpdat
           <button
             type="button"
             onClick={() => onRemind(task)}
-            aria-label="Set reminder"
-            title="Set reminder"
+            aria-label={t('a11y.setReminder')}
+            title={t('a11y.setReminder')}
             className="rounded-lg p-1.5 text-muted transition-colors hover:bg-signal/10 hover:text-signal"
           >
             <Bell className="size-3.5" />
@@ -133,61 +140,25 @@ interface TaskListByCategoryProps {
 }
 
 export function TaskListByCategory({ tasks, onEdit, onDelete, onStatusChange, onRemind, onOpenUpdates }: TaskListByCategoryProps) {
-  const t = useT();
-
-  // Group tasks by category; uncategorized goes last
-  const byCategory = new Map<string | null, { label: string; color: string | null; tasks: Task[] }>();
-  for (const task of tasks) {
-    const key = task.category?.id ?? null;
-    if (!byCategory.has(key)) {
-      byCategory.set(key, {
-        label: task.category?.name ?? t('tasks.filter.allCategories'),
-        color: task.category?.color ?? null,
-        tasks: [],
-      });
-    }
-    byCategory.get(key)!.tasks.push(task);
-  }
-
-  // Sort: named categories first (alphabetically), then uncategorized
-  const entries = [...byCategory.entries()].sort(([ka, a], [kb, b]) => {
-    if (ka === null) return 1;
-    if (kb === null) return -1;
-    return a.label.localeCompare(b.label);
-  });
+  // No single category is active (sidebar on "All"), so each row shows its own category tag.
+  const showCategory = new Set(tasks.map((task) => task.category?.id)).size !== 1;
 
   return (
-    <div className="space-y-6">
-      {entries.map(([key, group]) => (
-        <section key={key ?? '__none__'}>
-          <div className="mb-2 flex items-center gap-2 px-1">
-            {group.color ? (
-              <span className="size-3 rounded-full" style={{ backgroundColor: group.color }} />
-            ) : (
-              <span className="size-3 rounded-full bg-muted/40" />
-            )}
-            <h3 className="font-mono text-xs uppercase tracking-[0.15em] text-muted">
-              {group.label}
-              <span className="ml-2 text-muted/50">{group.tasks.length}</span>
-            </h3>
-          </div>
-          <div className="space-y-1.5">
-            <AnimatePresence mode="popLayout">
-              {group.tasks.map((task) => (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  onEdit={onEdit}
-                  onDelete={onDelete}
-                  onStatusChange={onStatusChange}
-                  onRemind={onRemind}
-                  onOpenUpdates={onOpenUpdates}
-                />
-              ))}
-            </AnimatePresence>
-          </div>
-        </section>
-      ))}
+    <div className="space-y-1.5">
+      <AnimatePresence mode="popLayout">
+        {tasks.map((task) => (
+          <TaskRow
+            key={task.id}
+            task={task}
+            showCategory={showCategory}
+            onEdit={onEdit}
+            onDelete={onDelete}
+            onStatusChange={onStatusChange}
+            onRemind={onRemind}
+            onOpenUpdates={onOpenUpdates}
+          />
+        ))}
+      </AnimatePresence>
     </div>
   );
 }

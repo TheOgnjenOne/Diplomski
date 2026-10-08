@@ -1,3 +1,4 @@
+import { activeLocaleTag } from '@/lib/i18n';
 /** Display + input helpers for reminder times. */
 
 /**
@@ -14,7 +15,7 @@ export function offsetToLocalInput(baseIso: string | null | undefined, offsetMin
 
 /** ISO → "Jun 15, 2026, 8:10 PM". */
 export function formatReminderTime(iso: string): string {
-  return new Date(iso).toLocaleString('en-US', {
+  return new Date(iso).toLocaleString(activeLocaleTag(), {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

@@ -55,6 +55,15 @@ export interface Invitation {
   createdAt: string;
 }
 
+/** An event invitation from the organizer's perspective (sent invitation). */
+export interface EventSentInvitation {
+  id: string;
+  status: GuestStatus;
+  event: { id: string; title: string; startTime: string; endTime: string; isAllDay: boolean };
+  invitee: { email: string; fullName: string | null };
+  createdAt: string;
+}
+
 export interface CreateCalendarEventRequest {
   title: string;
   startTime: string;
@@ -83,13 +92,25 @@ export interface UpdateCalendarEventRequest {
 export interface BusyInterval {
   startTime: string;
   endTime: string;
+  /**
+   * Title of the blocking event, but ONLY when that event is public. Private events stay
+   * anonymous (null) so free/busy never leaks more than the contact chose to share — the same
+   * public/private split `listContactEvents` already applies.
+   */
+  title: string | null;
 }
 
-/** A registered person's busy blocks for one day — powers the "search people" availability overlay. */
+/**
+ * A registered person's busy blocks over the requested window — one day by default, or the whole
+ * range when the caller asks for one (a week, a month). Powers the "search people" overlay.
+ */
 export interface FreeBusyResponse {
   email: string;
   fullName: string | null;
   busy: BusyInterval[];
+  /** Inclusive start / exclusive end of the window actually scanned, ISO. */
+  rangeStart: string;
+  rangeEnd: string;
 }
 
 export interface InviteGuestRequest {

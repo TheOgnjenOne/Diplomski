@@ -20,7 +20,7 @@ export function ViewSwitcher({
   };
 
   return (
-    <div role="tablist" aria-label="Calendar view" className="flex items-center rounded-xl border border-border bg-surface p-0.5">
+    <div role="tablist" aria-label={t('ui.calendarView')} className="flex items-center rounded-xl border border-border bg-surface p-0.5">
       {CALENDAR_VIEWS.map((option) => (
         <button
           key={option}

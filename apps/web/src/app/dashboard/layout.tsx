@@ -22,6 +22,7 @@ import { useRequireAuth } from '@/hooks/use-require-auth';
 import { useAuthStore } from '@/stores/auth.store';
 import { useT } from '@/lib/i18n';
 import { useUiIntentStore } from '@/stores/ui-intent.store';
+import { useFormDialogStore } from '@/stores/form-dialog.store';
 import { useUiIntent } from '@/hooks/use-ui-intent';
 import { useLocaleStore } from '@/stores/locale.store';
 
@@ -31,7 +32,7 @@ function intentTargetPath(intent: AgentUiAction): string | null {
     case 'navigate': return intent.view === 'overview' ? '/dashboard' : `/dashboard/${intent.view}`;
     case 'open_task': case 'edit_task': case 'new_task': case 'filter_category': case 'open_categories': return '/dashboard/tasks';
     case 'open_reminder': case 'new_reminder': return '/dashboard/reminders';
-    case 'open_event': case 'edit_event': case 'new_event': case 'set_calendar_view': case 'show_availability': return '/dashboard/calendar';
+    case 'open_event': case 'edit_event': case 'new_event': case 'set_calendar_view': case 'show_availability': case 'compare_calendar': return '/dashboard/calendar';
     case 'open_task_updates': return '/dashboard/tasks';
     case 'switch_settings_tab': return '/dashboard/settings';
     case 'search_contacts': return '/dashboard/contacts';
@@ -67,19 +68,23 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   // Peek at the intent queue to drive navigation, but never consume — the destination page
   // consumes each intent once it mounts. Routes to the newest unseen intent that targets a page.
   const queue = useUiIntentStore((s) => s.queue);
+  const formDialogOpen = useFormDialogStore((s) => s.openCount > 0);
   const layoutSeqRef = useRef(0);
   useEffect(() => {
     const unseen = queue.filter((q) => q.seq > layoutSeqRef.current);
     if (unseen.length === 0) return;
     layoutSeqRef.current = unseen[unseen.length - 1].seq;
     for (let i = unseen.length - 1; i >= 0; i--) {
-      const target = intentTargetPath(unseen[i].action);
-      if (target) {
-        if (pathname !== target) router.push(target);
-        break;
-      }
+      const action = unseen[i].action;
+      const target = intentTargetPath(action);
+      if (!target) continue;
+      // A create/edit form is open: routing away unmounts it and throws away everything filled in
+      // so far. Only an explicit ui_navigate (the user really asked to go elsewhere) may do that.
+      if (formDialogOpen && action.type !== 'navigate') break;
+      if (pathname !== target) router.push(target);
+      break;
     }
-  }, [queue, pathname, router]);
+  }, [queue, pathname, router, formDialogOpen]);
 
   if (!ready || !user) {
     return <FullScreenLoader />;
@@ -129,7 +134,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
               'group hidden min-w-0 rounded-xl px-3 py-2 transition-colors hover:bg-elevated lg:block',
               pathname.startsWith('/dashboard/settings') && 'bg-elevated',
             )}
-            title="Settings"
+            title={t('nav.settings')}
           >
             <div className="flex items-center justify-between gap-2">
               <p className="truncate text-sm font-medium text-foreground">{user.fullName ?? 'User'}</p>

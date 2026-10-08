@@ -46,7 +46,7 @@ export function CalendarHeader({
               type="button"
               onClick={() => setCalendarHourPx(Math.max(HOUR_PX_MIN, calendarHourPx - HOUR_PX_STEP))}
               disabled={calendarHourPx <= HOUR_PX_MIN}
-              aria-label="Zoom out"
+              aria-label={t('a11y.zoomOut')}
               className="flex size-9 items-center justify-center rounded-l-xl text-muted transition-colors hover:bg-elevated hover:text-foreground disabled:opacity-30"
             >
               <Minus className="size-3.5" />
@@ -59,7 +59,7 @@ export function CalendarHeader({
               type="button"
               onClick={() => setCalendarHourPx(Math.min(HOUR_PX_MAX, calendarHourPx + HOUR_PX_STEP))}
               disabled={calendarHourPx >= HOUR_PX_MAX}
-              aria-label="Zoom in"
+              aria-label={t('a11y.zoomIn')}
               className="flex size-9 items-center justify-center rounded-r-xl text-muted transition-colors hover:bg-elevated hover:text-foreground disabled:opacity-30"
             >
               <Plus className="size-3.5" />
@@ -70,7 +70,7 @@ export function CalendarHeader({
           <button
             type="button"
             onClick={onPrev}
-            aria-label={`${t('calendar.prev')} ${view}`}
+            aria-label={t(`calendar.prev${view[0].toUpperCase()}${view.slice(1)}`)}
             className="flex size-9 items-center justify-center rounded-l-xl text-muted transition-colors hover:bg-elevated hover:text-foreground"
           >
             <ChevronLeft className="size-4" />
@@ -85,7 +85,7 @@ export function CalendarHeader({
           <button
             type="button"
             onClick={onNext}
-            aria-label={`${t('calendar.next')} ${view}`}
+            aria-label={t(`calendar.next${view[0].toUpperCase()}${view.slice(1)}`)}
             className="flex size-9 items-center justify-center rounded-r-xl text-muted transition-colors hover:bg-elevated hover:text-foreground"
           >
             <ChevronRight className="size-4" />

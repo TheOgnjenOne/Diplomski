@@ -1,5 +1,6 @@
 'use client';
 
+import { activeLocaleTag } from '@/lib/i18n';
 import type { CalendarEvent, Reminder, Task } from '@aph/types';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Calendar, Clock, Loader2, Search, X } from 'lucide-react';
@@ -56,20 +57,20 @@ export function SearchModal({ open, onClose }: Props) {
   }
 
   function taskSub(task: Task): string {
-    const parts: string[] = [task.status.replace('_', ' ')];
-    if (task.dueDate) parts.push(new Date(task.dueDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+    const parts: string[] = [t(`tasks.status.${task.status}`)];
+    if (task.dueDate) parts.push(new Date(task.dueDate).toLocaleDateString(activeLocaleTag(), { month: 'short', day: 'numeric' }));
     if (task.category) parts.push(task.category.name);
     return parts.join(' · ');
   }
 
   function eventSub(event: CalendarEvent): string {
     const d = new Date(event.startTime);
-    return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleDateString(activeLocaleTag(), { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
   function reminderSub(reminder: Reminder): string {
     const target = reminder.task?.title ?? reminder.event?.title ?? '';
-    const time = new Date(reminder.reminderTime).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const time = new Date(reminder.reminderTime).toLocaleDateString(activeLocaleTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     return target ? `${t('search.reminderFor')} ${target} · ${time}` : time;
   }
 

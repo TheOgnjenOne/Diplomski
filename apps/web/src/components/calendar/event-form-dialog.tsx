@@ -5,12 +5,15 @@ import { Button, Dialog, Dropdown, Field, Input, Switch, Textarea } from '@aph/u
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { useQueryClient } from '@tanstack/react-query';
 import { X, UserPlus } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api';
 import { inviteGuest } from '@/lib/api/calendar';
 import { useCreateEvent, useUpdateEvent } from '@/hooks/use-calendar';
 import { useCreateReminder } from '@/hooks/use-reminders';
 import { useUiIntent } from '@/hooks/use-ui-intent';
+import { useFormDialogGuard } from '@/hooks/use-form-dialog-guard';
+import { EVENT_SENT_INVITATIONS_KEY } from '@/hooks/use-invitations';
 import {
   INLINE_REMINDER_DEFAULT,
   InlineReminderField,
@@ -72,14 +75,20 @@ interface EventFormDialogProps {
 }
 
 export function EventFormDialog({ open, event, defaultDate, prefill, onClose }: EventFormDialogProps) {
+  // Keep the layout from routing this dialog away mid-fill (e.g. a contacts lookup).
+  useFormDialogGuard(open);
   const isEdit = Boolean(event);
   const [serverError, setServerError] = useState<string | null>(null);
+  // The event was created but a side-effect (reminder / invites) failed: the form stays open to
+  // report it, but must not offer "Create" again — that would duplicate the event.
+  const [savedWithIssues, setSavedWithIssues] = useState(false);
   const [inlineReminder, setInlineReminder] = useState<InlineReminderValue>(INLINE_REMINDER_DEFAULT);
   const [pendingGuests, setPendingGuests] = useState<string[]>([]);
   const [guestEmail, setGuestEmail] = useState('');
   const createMutation = useCreateEvent();
   const updateMutation = useUpdateEvent();
   const createReminder = useCreateReminder();
+  const queryClient = useQueryClient();
   const t = useT();
   const localeTag = useLocaleTag();
 
@@ -93,6 +102,7 @@ export function EventFormDialog({ open, event, defaultDate, prefill, onClose }: 
   useEffect(() => {
     if (!open) return;
     setServerError(null);
+    setSavedWithIssues(false);
     setInlineReminder(INLINE_REMINDER_DEFAULT);
     setPendingGuests([]);
     setGuestEmail('');
@@ -154,6 +164,12 @@ export function EventFormDialog({ open, event, defaultDate, prefill, onClose }: 
       setValue('recurrenceUntil', isoToDateInput(value), { shouldValidate: true });
       return;
     }
+    // Comma-separated emails to invite once the event is created (new events only).
+    if (field === 'guests') {
+      const emails = value.split(',').map((e) => e.trim()).filter(Boolean);
+      setPendingGuests((prev) => Array.from(new Set([...prev, ...emails])));
+      return;
+    }
     // Inline reminder fields (state, not form)
     if (field === 'reminder_enabled') {
       setInlineReminder((prev) => ({ ...prev, enabled: value === 'true' }));
@@ -185,7 +201,7 @@ export function EventFormDialog({ open, event, defaultDate, prefill, onClose }: 
       return;
     }
     setValue(field as keyof EventFormValues, value as never, { shouldValidate: true });
-  }, [setValue, watch, onToggleAllDay, setInlineReminder]);
+  }, [setValue, watch, onToggleAllDay, setInlineReminder, setPendingGuests]);
   useUiIntent('fill_field', (intent) => applyField(intent.field, intent.value));
   useUiIntent('fill_fields', (intent) => {
     for (const [field, value] of Object.entries(intent.fields)) applyField(field, value);
@@ -232,17 +248,34 @@ export function EventFormDialog({ open, event, defaultDate, prefill, onClose }: 
         await updateMutation.mutateAsync({ id: targetId!, body: payload });
       } else {
         const created = await createMutation.mutateAsync(payload);
-        if (!created.isAllDay) {
-          const reminderIso = resolveInlineReminderTime(inlineReminder, created.startTime);
-          if (reminderIso) {
-            createReminder.mutate({
-              eventId: created.id,
-              reminderTime: reminderIso,
-              channelInApp: inlineReminder.channelInApp,
-              channelEmail: inlineReminder.channelEmail,
-            });
+        // Side-effects below can't undo the event, so their failures are reported, never swallowed:
+        // a requested reminder silently going missing is exactly what users notice later.
+        const problems: string[] = [];
+
+        if (inlineReminder.enabled) {
+          const reminderIso = created.isAllDay
+            ? null
+            : resolveInlineReminderTime(inlineReminder, created.startTime);
+          if (!reminderIso) {
+            problems.push(
+              created.isAllDay
+                ? t('calendar.form.reminderAllDay')
+                : t('calendar.form.reminderPast'),
+            );
+          } else {
+            try {
+              await createReminder.mutateAsync({
+                eventId: created.id,
+                reminderTime: reminderIso,
+                channelInApp: inlineReminder.channelInApp,
+                channelEmail: inlineReminder.channelEmail,
+              });
+            } catch (reminderError) {
+              problems.push(apiErrorMessage(reminderError, t('calendar.form.reminderFailed')));
+            }
           }
         }
+
         // Best-effort guest invites — failures don't block event creation.
         if (pendingGuests.length > 0) {
           const results = await Promise.allSettled(
@@ -251,10 +284,16 @@ export function EventFormDialog({ open, event, defaultDate, prefill, onClose }: 
           const failed = results
             .map((r, i) => (r.status === 'rejected' ? pendingGuests[i] : null))
             .filter(Boolean) as string[];
+          void queryClient.invalidateQueries({ queryKey: EVENT_SENT_INVITATIONS_KEY });
           if (failed.length > 0) {
-            setServerError(`Event created. Could not invite: ${failed.join(', ')}`);
-            return;
+            problems.push(`${t('calendar.form.inviteFailed')} ${failed.join(', ')}`);
           }
+        }
+
+        if (problems.length > 0) {
+          setSavedWithIssues(true);
+          setServerError(`${t('calendar.form.eventCreated')} ${problems.join(' ')}`);
+          return;
         }
       }
       onClose();
@@ -415,11 +454,26 @@ export function EventFormDialog({ open, event, defaultDate, prefill, onClose }: 
           </p>
         )}
 
-        {serverError && <p className="text-sm text-danger">{serverError}</p>}
+        {serverError && (
+          <p
+            role="alert"
+            className={savedWithIssues
+              ? 'rounded-xl border border-amber/40 bg-amber/10 p-3 text-sm text-amber'
+              : 'text-sm text-danger'}
+          >
+            {serverError}
+          </p>
+        )}
 
         <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button type="submit" loading={pending}>{isEdit ? t('common.save') : t('common.create')}</Button>
+          {savedWithIssues ? (
+            <Button type="button" onClick={onClose}>{t('common.close')}</Button>
+          ) : (
+            <>
+              <Button type="button" variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
+              <Button type="submit" loading={pending}>{isEdit ? t('common.save') : t('common.create')}</Button>
+            </>
+          )}
         </div>
       </form>
     </Dialog>

@@ -15,13 +15,19 @@ export function LanguageSwitcher() {
   const setLocale = useLocaleStore((s) => s.setLocale);
 
   return (
-    <div className="flex items-center rounded-lg border border-border bg-surface/50 p-0.5">
+    <div
+      role="group"
+      aria-label="Language / Jezik"
+      className="flex items-center rounded-lg border border-border bg-surface/50 p-0.5"
+    >
       {LOCALES.map(({ value, label }) => (
         <button
           key={value}
           type="button"
           onClick={() => setLocale(value)}
+          aria-pressed={locale === value}
           className={cn(
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal focus-visible:ring-offset-1',
             'rounded-md px-2.5 py-1 font-mono text-[0.65rem] uppercase tracking-wider transition-colors',
             locale === value
               ? 'bg-elevated text-foreground'

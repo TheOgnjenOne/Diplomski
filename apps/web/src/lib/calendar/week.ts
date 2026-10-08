@@ -1,5 +1,6 @@
 /** Pure date math for the week and day calendar views (Monday-start, mirroring month.ts). */
 
+import { activeLocaleTag } from '@/lib/i18n';
 import { localDateKey, type DayCell } from './month';
 
 export const CALENDAR_VIEWS = ['month', 'week', 'day'] as const;
@@ -43,25 +44,27 @@ export function shiftCursor(view: CalendarView, cursor: Date, delta: number): Da
   return addDays(cursor, view === 'week' ? delta * 7 : delta);
 }
 
-const shortDay = (d: Date): string => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const shortDay = (d: Date): string => d.toLocaleDateString(activeLocaleTag(), { month: 'short', day: 'numeric' });
 
 /** The header title for the current view: "June 2026", "Jun 8 – 14, 2026", "Monday, June 8, 2026". */
 export function viewLabel(view: CalendarView, cursor: Date): string {
   if (view === 'month') {
-    return cursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    return cursor.toLocaleDateString(activeLocaleTag(), { month: 'long', year: 'numeric' });
   }
   if (view === 'week') {
     const days = buildWeekDays(cursor);
     const first = days[0].date;
     const last = days[6].date;
-    const end = last.toLocaleDateString('en-US', {
-      day: 'numeric',
-      year: 'numeric',
-      ...(first.getMonth() === last.getMonth() ? {} : { month: 'short' }),
-    });
-    return `${shortDay(first)} – ${end}`;
+    // Built by hand: asking Intl for {day, year} without a month yields a nonsense
+    // fallback pattern in sr-Latn ("2026. (dan: 27)"), so the parts are composed here.
+    const tag = activeLocaleTag();
+    const month = (d: Date): string => d.toLocaleDateString(tag, { month: 'short' });
+    const sameMonth = first.getMonth() === last.getMonth();
+    const head = `${first.getDate()}. ${sameMonth ? '' : month(first) + ' '}`.trim();
+    const tail = `${last.getDate()}. ${month(last)} ${last.getFullYear()}.`;
+    return `${head} – ${tail}`;
   }
-  return cursor.toLocaleDateString('en-US', {
+  return cursor.toLocaleDateString(activeLocaleTag(), {
     weekday: 'long',
     month: 'long',
     day: 'numeric',

@@ -1,10 +1,10 @@
 'use client';
 
-import type { Task } from '@aph/types';
+import type { BusyInterval, Task } from '@aph/types';
 import { motion } from 'framer-motion';
 import { CalendarDayCell } from './calendar-day-cell';
 import type { CalendarItem } from '@/lib/calendar/item';
-import { WEEKDAY_LABELS, type DayCell } from '@/lib/calendar/month';
+import { weekdayLabels, type DayCell } from '@/lib/calendar/month';
 
 interface CalendarGridProps {
   weeks: DayCell[][];
@@ -29,7 +29,7 @@ export function CalendarGrid({
   return (
     <div className="overflow-hidden rounded-2xl border-l border-t border-border bg-background/30">
       <div className="grid grid-cols-7 border-b border-border bg-surface/60">
-        {WEEKDAY_LABELS.map((label) => (
+        {weekdayLabels().map((label: string) => (
           <div
             key={label}
             className="border-r border-border px-2 py-2.5 text-center font-mono text-[0.65rem] uppercase tracking-[0.15em] text-muted"

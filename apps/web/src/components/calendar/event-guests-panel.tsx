@@ -1,5 +1,7 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
+
 import { Badge, Button } from '@aph/ui';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Loader2, Trash2, UserPlus } from 'lucide-react';
@@ -17,6 +19,7 @@ interface ContactSuggestion {
 
 /** Owner-only: invite guests by email and manage their RSVP. */
 export function EventGuestsPanel({ eventId }: { eventId: string }) {
+  const t = useT();
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -75,7 +78,7 @@ export function EventGuestsPanel({ eventId }: { eventId: string }) {
       await invite.mutateAsync(targetEmail.trim());
       setEmail('');
     } catch (err) {
-      setError(apiErrorMessage(err, 'Failed to invite.'));
+      setError(apiErrorMessage(err, t('tasks.guests.inviteFailed')));
     }
   };
 
@@ -90,14 +93,14 @@ export function EventGuestsPanel({ eventId }: { eventId: string }) {
 
   return (
     <div className="space-y-3">
-      <p className="font-mono text-xs uppercase tracking-[0.15em] text-muted">Guests</p>
+      <p className="font-mono text-xs uppercase tracking-[0.15em] text-muted">{t('ui.guests.title')}</p>
 
       <form onSubmit={submit} className="flex items-start gap-2">
         <div className="relative flex-1">
           <input
             ref={inputRef}
             type="text"
-            placeholder="Name or email…"
+            placeholder={t('ui.guests.placeholder')}
             value={email}
             autoComplete="off"
             onChange={(e) => { setEmail(e.target.value); setOpen(true); }}
@@ -106,37 +109,45 @@ export function EventGuestsPanel({ eventId }: { eventId: string }) {
             className="flex h-9 w-full rounded-xl border border-border bg-elevated px-3 text-sm text-foreground placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-signal/40"
           />
 
-          {open && suggestions.length > 0 && dropStyle && typeof document !== 'undefined' && createPortal(
-            <AnimatePresence>
-              <motion.div
-                ref={dropRef}
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.12 }}
-                style={dropStyle}
-                className="overflow-hidden rounded-xl border border-border bg-elevated shadow-2xl"
-              >
-                {suggestions.map((c) => (
-                  <button
-                    key={c.email}
-                    type="button"
-                    onMouseDown={(e) => { e.preventDefault(); pick(c); }}
-                    className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors hover:bg-signal/10"
+          {/* Portal outside AnimatePresence — AnimatePresence drops portal children (they fail
+              React.isValidElement), which is why these suggestions never appeared. */}
+          {typeof document !== 'undefined' &&
+            createPortal(
+              <AnimatePresence>
+                {open && suggestions.length > 0 && dropStyle && (
+                  <motion.div
+                    key="guest-suggestions"
+                    ref={dropRef}
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.12 }}
+                    style={dropStyle}
+                    className="overflow-hidden rounded-xl border border-border bg-elevated shadow-2xl"
                   >
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-signal/20 text-xs font-semibold text-signal">
-                      {(c.fullName ?? c.email)[0].toUpperCase()}
-                    </span>
-                    <span className="min-w-0">
-                      {c.fullName && <p className="truncate text-xs font-medium text-foreground">{c.fullName}</p>}
-                      <p className="truncate text-xs text-muted">{c.email}</p>
-                    </span>
-                  </button>
-                ))}
-              </motion.div>
-            </AnimatePresence>,
-            document.body,
-          )}
+                    {suggestions.map((c) => (
+                      <button
+                        key={c.email}
+                        type="button"
+                        onMouseDown={(e) => { e.preventDefault(); pick(c); }}
+                        className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors hover:bg-signal/10"
+                      >
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-signal/20 text-xs font-semibold text-signal">
+                          {(c.fullName ?? c.email)[0].toUpperCase()}
+                        </span>
+                        <span className="min-w-0">
+                          {c.fullName && (
+                            <p className="truncate text-xs font-medium text-foreground">{c.fullName}</p>
+                          )}
+                          <p className="truncate text-xs text-muted">{c.email}</p>
+                        </span>
+                      </button>
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>,
+              document.body,
+            )}
         </div>
         <Button type="submit" size="sm" variant="secondary" loading={invite.isPending}>
           <UserPlus className="size-4" />
@@ -166,7 +177,7 @@ export function EventGuestsPanel({ eventId }: { eventId: string }) {
               <button
                 type="button"
                 onClick={() => remove.mutate(guest.id)}
-                aria-label="Remove guest"
+                aria-label={t('tasks.guests.remove')}
                 className="text-muted transition-colors hover:text-danger"
               >
                 <Trash2 className="size-4" />
@@ -175,7 +186,7 @@ export function EventGuestsPanel({ eventId }: { eventId: string }) {
           ))}
         </ul>
       ) : (
-        <p className="py-2 text-sm text-muted">No guests invited yet.</p>
+        <p className="py-2 text-sm text-muted">{t('ui.guests.empty')}</p>
       )}
     </div>
   );

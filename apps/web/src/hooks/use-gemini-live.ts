@@ -34,9 +34,134 @@ export interface UseGeminiLiveOptions {
   onTranscriptSaved?: (sessionId: string) => void;
 }
 
-const MODELS = ['gemini-3.1-flash-live-preview', 'gemini-2.0-flash-live-001'];
+/**
+ * Live-capable models, best first. `gemini-2.0-flash-live-001` used to sit in this list but is
+ * not served on v1beta for our key — its socket opens and the server then closes it with 1008
+ * ("model not found ... for bidiGenerateContent"), which is what surfaced as the permanent
+ * "Connection closed by server" error. Verify a replacement with ListModels
+ * (supportedGenerationMethods must contain `bidiGenerateContent`) before adding it here.
+ */
+const MODELS = ['gemini-3.1-flash-live-preview', 'gemini-2.5-flash-native-audio-latest'];
+/**
+ * Give up on a model and fall through to the next one instead of sitting on "Connecting…".
+ * A key without access to the preview model can otherwise stall for tens of seconds before
+ * the SDK gives up, which is what made startup feel broken.
+ */
+const CONNECT_TIMEOUT_MS = 6000;
+/**
+ * How long to wait for `setupComplete` after the socket opens. The server validates the model,
+ * the key and the tool schema only after accepting the connection, so this — not the open event —
+ * is what proves a model actually works.
+ */
+const SETUP_TIMEOUT_MS = 8000;
+/** Remembers which model actually worked, so the next start tries that one first. */
+const LAST_MODEL_KEY = 'aph-live-model';
+
+function readLastGoodModel(): string | null {
+  try {
+    const stored = localStorage.getItem(LAST_MODEL_KEY);
+    return stored && MODELS.includes(stored) ? stored : null;
+  } catch {
+    return null; // Storage disabled — just use the default order.
+  }
+}
+
+/** Preferred model first, then the rest as fallbacks. */
+function modelsToTry(): string[] {
+  const last = readLastGoodModel();
+  return last ? [last, ...MODELS.filter((m) => m !== last)] : MODELS;
+}
+
+/**
+ * Reject after `ms` instead of waiting on a connect that may never settle. A session that
+ * arrives late is closed immediately so it can't leak an open socket.
+ */
+function withTimeout(promise: Promise<Session>, ms: number): Promise<Session> {
+  return new Promise<Session>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      reject(new Error(`Live connect timed out after ${ms}ms`));
+      promise
+        .then((late) => {
+          try {
+            late.close();
+          } catch {
+            // Already closed.
+          }
+        })
+        .catch(() => undefined);
+    }, ms);
+    promise.then(
+      (value) => {
+        if (settled) return;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        if (settled) return;
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
+}
+
+function rememberModel(model: string): void {
+  try {
+    localStorage.setItem(LAST_MODEL_KEY, model);
+  } catch {
+    // Storage disabled — the fallback loop still works, just without the shortcut.
+  }
+}
+
+/**
+ * Drop a remembered model that just failed. Without this a model that stops working (revoked
+ * preview access, a rename) stays pinned as "last good" and every later session fails on it.
+ */
+function forgetModel(model: string): void {
+  try {
+    if (localStorage.getItem(LAST_MODEL_KEY) === model) localStorage.removeItem(LAST_MODEL_KEY);
+  } catch {
+    // Storage disabled — nothing was remembered in the first place.
+  }
+}
+
+/**
+ * The server's own words for why it hung up. The old blanket "check your API key" was wrong far
+ * more often than right — an unavailable model, an exhausted quota and a bad key all land here.
+ */
+function describeClose(model: string, event?: { code?: number; reason?: string }): string {
+  const reason = event?.reason?.trim();
+  const code = event?.code;
+  if (reason) return `Voice session closed (${code ?? 'no code'}) on ${model}: ${reason}`;
+  return `Voice session closed by the server (${code ?? 'no code'}) on ${model} — check your API key, quota or region.`;
+}
+
+/** Resolve `promise`, or resolve with `onTimeout()` after `ms` — whichever happens first. */
+function settleWithin<T>(promise: Promise<T>, ms: number, onTimeout: () => T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(onTimeout()), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(onTimeout());
+      },
+    );
+  });
+}
 const INPUT_SAMPLE_RATE = 16000;
 const OUTPUT_SAMPLE_RATE = 24000;
+/**
+ * How much speech to keep from before the socket finished opening. Each chunk is 4096 samples
+ * at 16 kHz (~256 ms), so this is roughly six seconds — comfortably more than a connect takes,
+ * and bounded so a stalled connect can't grow the buffer without limit.
+ */
+const PRE_ROLL_MAX_CHUNKS = 24;
 const SILENCE_RMS_THRESHOLD = 0.01;
 /** Long idle window — the user may be clicking around the app between voice commands. */
 const SILENCE_DISCONNECT_MS = 60_000;
@@ -77,6 +202,12 @@ export function useGeminiLive(options?: UseGeminiLiveOptions) {
   const statusRef = useRef<VoiceStatus>('idle');
   const sessionRef = useRef<Session | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
+  /**
+   * Push-to-talk releases the key long before the model has answered. Muting stops the upload
+   * without tearing the session down, so the reply still arrives — closing the socket there
+   * would cut the assistant off mid-sentence.
+   */
+  const micMutedRef = useRef(false);
   const inputCtxRef = useRef<AudioContext | null>(null);
   const outputCtxRef = useRef<AudioContext | null>(null);
   const silenceTimerRef = useRef<number | null>(null);
@@ -127,6 +258,12 @@ export function useGeminiLive(options?: UseGeminiLiveOptions) {
       });
     }
     recorderRef.current?.flushTurn();
+  }, []);
+
+  /** Stop/resume uploading mic audio without ending the session (push-to-talk). */
+  const setMicMuted = useCallback((muted: boolean) => {
+    micMutedRef.current = muted;
+    if (muted) useVoiceStore.getState().setMicVolume(0);
   }, []);
 
   const stop = useCallback(() => {
@@ -251,6 +388,7 @@ export function useGeminiLive(options?: UseGeminiLiveOptions) {
     liveUserRef.current = '';
     liveModelRef.current = '';
     suppressPlaybackRef.current = false;
+    micMutedRef.current = false;
     recorderRef.current = new VoiceTranscriptRecorder((sessionId) =>
       optionsRef.current?.onTranscriptSaved?.(sessionId),
     );
@@ -263,101 +401,167 @@ export function useGeminiLive(options?: UseGeminiLiveOptions) {
       return;
     }
 
+    // Ask for the mic and open the socket at the same time. Awaiting the mic first added its
+    // whole permission/among-devices delay on top of the connect handshake for no reason.
+    // Echo cancellation is essential: without it the model hears its own replies and the
+    // server VAD keeps interrupting the answer mid-sentence.
+    const micPromise = navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    // Nothing is awaiting it yet; without this the rejection surfaces as "unhandled".
+    micPromise.catch(() => undefined);
+
+    const ai = new GoogleGenAI({ apiKey });
+    /**
+     * Started, not awaited: the mic is set up while this runs, so speech from the first moment
+     * of the session is captured instead of being dropped on the floor during the handshake.
+     */
+    const connectPromise = (async () => {
+      let session: Session | null = null;
+      let connectedModel: string | null = null;
+      let lastError: unknown = null;
+      for (const model of modelsToTry()) {
+        // `connect` resolves on the WebSocket "open" event — before the server has validated the
+        // model, the key or the tool schema. A model this key cannot serve therefore looked like a
+        // success, got remembered as "last good", and every session after it died with a close
+        // frame the UI blamed on the API key. Only setupComplete proves the model really works.
+        let ready = false;
+        let settleSetup: ((error: Error | null) => void) | null = null;
+        const setupResult = new Promise<Error | null>((resolve) => {
+          settleSetup = resolve;
+        });
+        const failSetup = (error: Error): void => {
+          if (!ready) settleSetup?.(error);
+        };
+        try {
+          const pending = ai.live.connect({
+            model,
+            config: {
+              responseModalities: [Modality.AUDIO],
+              systemInstruction: buildVoiceInstruction(
+                useLocaleStore.getState().locale,
+                usePageContextStore.getState().context || undefined,
+                (() => {
+                  const { aiName, userNickname, namesConfigured } = usePreferencesStore.getState();
+                  return { aiName, userNickname, namesConfigured };
+                })(),
+              ),
+              tools: [{ functionDeclarations: VOICE_TOOL_DECLARATIONS }],
+              inputAudioTranscription: {},
+              outputAudioTranscription: {},
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: usePreferencesStore.getState().voice } },
+              },
+            },
+            callbacks: {
+              onmessage: (message: LiveServerMessage) => {
+                if (!ready && message.setupComplete) {
+                  ready = true;
+                  settleSetup?.(null);
+                }
+                handleMessage(message);
+              },
+              onerror: (event: ErrorEvent) => {
+                if (!ready) {
+                  failSetup(new Error(event.message || `${model}: voice connection error.`));
+                  return;
+                }
+                setErrorMessage(event.message || 'Voice connection error.');
+                updateStatus('error');
+              },
+              onclose: (event: CloseEvent) => {
+                if (!ready) {
+                  // Rejected during setup — report it to the fallback loop, not to the user.
+                  failSetup(new Error(describeClose(model, event)));
+                  return;
+                }
+                if (statusRef.current !== 'idle' && statusRef.current !== 'error') {
+                  setErrorMessage(describeClose(model, event));
+                  updateStatus('error');
+                  // Clean up resources but keep the widget open so the error is visible.
+                  if (silenceTimerRef.current !== null) {
+                    window.clearInterval(silenceTimerRef.current);
+                    silenceTimerRef.current = null;
+                  }
+                  micStreamRef.current?.getTracks().forEach((track) => track.stop());
+                  micStreamRef.current = null;
+                  sessionRef.current = null;
+                }
+              },
+            },
+          });
+          const opened = await withTimeout(pending, CONNECT_TIMEOUT_MS);
+          const setupError = await settleWithin(
+            setupResult,
+            SETUP_TIMEOUT_MS,
+            () => new Error(`${model}: no setup response within ${SETUP_TIMEOUT_MS}ms.`),
+          );
+          if (setupError) {
+            try {
+              opened.close();
+            } catch {
+              // Server already closed it — that is usually why we are here.
+            }
+            throw setupError;
+          }
+          session = opened;
+          connectedModel = model;
+          break;
+        } catch (err) {
+          lastError = err;
+          // Never leave a failing model pinned as the preferred one for the next session.
+          forgetModel(model);
+          console.warn('[voice] live model unavailable:', model, err);
+        }
+      }
+      return { session, connectedModel, lastError };
+    })();
+
     let stream: MediaStream;
     try {
-      // Echo cancellation is essential: without it the model hears its own replies and the
-      // server VAD keeps interrupting the answer mid-sentence.
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
+      stream = await micPromise;
     } catch {
+      // Report now rather than after the connect settles — the mic is the blocker, and sitting
+      // on "Connecting…" for the full timeout hides the one thing the user has to fix.
       setErrorMessage('Microphone access was denied.');
       updateStatus('error');
+      void connectPromise.then(({ session: late }) => {
+        try {
+          late?.close();
+        } catch {
+          // Never opened fully; nothing to release.
+        }
+      });
       return;
     }
     micStreamRef.current = stream;
 
-    const ai = new GoogleGenAI({ apiKey });
-    let session: Session | null = null;
-    let lastError: unknown = null;
-    for (const model of MODELS) {
-      try {
-        session = await ai.live.connect({
-          model,
-          config: {
-            responseModalities: [Modality.AUDIO],
-            systemInstruction: buildVoiceInstruction(
-              useLocaleStore.getState().locale,
-              usePageContextStore.getState().context || undefined,
-              (() => {
-                const { aiName, userNickname, namesConfigured } = usePreferencesStore.getState();
-                return { aiName, userNickname, namesConfigured };
-              })(),
-            ),
-            tools: [{ functionDeclarations: VOICE_TOOL_DECLARATIONS }],
-            inputAudioTranscription: {},
-            outputAudioTranscription: {},
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: usePreferencesStore.getState().voice } },
-            },
-          },
-          callbacks: {
-            onmessage: handleMessage,
-            onerror: (event: ErrorEvent) => {
-              setErrorMessage(event.message || 'Voice connection error.');
-              updateStatus('error');
-            },
-            onclose: () => {
-              if (statusRef.current !== 'idle' && statusRef.current !== 'error') {
-                setErrorMessage('Connection closed by server — check your API key or region.');
-                updateStatus('error');
-                // Clean up resources but keep the widget open so the error is visible.
-                if (silenceTimerRef.current !== null) {
-                  window.clearInterval(silenceTimerRef.current);
-                  silenceTimerRef.current = null;
-                }
-                micStreamRef.current?.getTracks().forEach((track) => track.stop());
-                micStreamRef.current = null;
-                sessionRef.current = null;
-              }
-            },
-          },
-        });
-        break;
-      } catch (err) {
-        lastError = err;
-      }
-    }
-    if (!session) {
-      stream.getTracks().forEach((track) => track.stop());
-      micStreamRef.current = null;
-      setErrorMessage(
-        lastError instanceof Error ? lastError.message : 'Could not connect to Gemini Live.',
-      );
-      updateStatus('error');
-      return;
-    }
-    if (statusRef.current !== 'connecting') {
-      // User closed the widget while the connection was in flight.
-      try {
-        session.close();
-      } catch {
-        // Never opened fully; nothing to release.
-      }
-      return;
-    }
-    sessionRef.current = session;
-
-    // Mic capture: 16kHz mono PCM chunks streamed straight into the live session.
+    // Mic capture: 16kHz mono PCM chunks streamed into the live session. Set up before the
+    // socket is ready — anything spoken in the meantime goes into `preRoll` and is sent the
+    // moment the session opens, which is what stops the first sentence from vanishing.
     const inputCtx = new AudioContext({ sampleRate: INPUT_SAMPLE_RATE });
     inputCtxRef.current = inputCtx;
     outputCtxRef.current = new AudioContext({ sampleRate: OUTPUT_SAMPLE_RATE });
+    // Chrome starts an AudioContext suspended when the page has had no user gesture (a
+    // wake-word start is exactly that case) — without this the processor never fires and the
+    // session sits there hearing nothing at all.
+    void inputCtx.resume().catch(() => undefined);
+    void outputCtxRef.current.resume().catch(() => undefined);
     const source = inputCtx.createMediaStreamSource(stream);
     const processor = inputCtx.createScriptProcessor(4096, 1, 1);
+    const preRoll: string[] = [];
     processor.onaudioprocess = (event) => {
+      if (micMutedRef.current) return;
       const data = floatToPcm16Base64(event.inputBuffer.getChannelData(0));
+      const live = sessionRef.current;
+      if (!live) {
+        // Still connecting. Keep the most recent few seconds and drop the oldest.
+        preRoll.push(data);
+        if (preRoll.length > PRE_ROLL_MAX_CHUNKS) preRoll.shift();
+        return;
+      }
       try {
-        sessionRef.current?.sendRealtimeInput({
+        live.sendRealtimeInput({
           audio: { data, mimeType: `audio/pcm;rate=${INPUT_SAMPLE_RATE}` },
         });
       } catch {
@@ -366,6 +570,59 @@ export function useGeminiLive(options?: UseGeminiLiveOptions) {
     };
     source.connect(processor);
     processor.connect(inputCtx.destination);
+
+    /** Release the capture graph — used on every path that gives up before listening starts. */
+    const teardownCapture = (): void => {
+      processor.onaudioprocess = null;
+      try {
+        source.disconnect();
+        processor.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+      void inputCtx.close().catch(() => undefined);
+      void outputCtxRef.current?.close().catch(() => undefined);
+      inputCtxRef.current = null;
+      outputCtxRef.current = null;
+      stream.getTracks().forEach((track) => track.stop());
+      micStreamRef.current = null;
+    };
+
+    const { session, connectedModel, lastError } = await connectPromise;
+
+    if (!session) {
+      teardownCapture();
+      setErrorMessage(
+        lastError instanceof Error
+          ? `Could not start voice — ${lastError.message}`
+          : 'Could not connect to Gemini Live.',
+      );
+      updateStatus('error');
+      return;
+    }
+    if (connectedModel) rememberModel(connectedModel);
+    if (statusRef.current !== 'connecting') {
+      // User closed the widget while the connection was in flight.
+      try {
+        session.close();
+      } catch {
+        // Never opened fully; nothing to release.
+      }
+      teardownCapture();
+      return;
+    }
+    sessionRef.current = session;
+
+    // Hand over whatever was said during the handshake, oldest first.
+    for (const data of preRoll.splice(0)) {
+      try {
+        session.sendRealtimeInput({
+          audio: { data, mimeType: `audio/pcm;rate=${INPUT_SAMPLE_RATE}` },
+        });
+      } catch {
+        break; // Session died immediately; onclose reports it.
+      }
+    }
 
     // Mic watchdog, every 100ms: sustained speech during playback barges in locally; a long
     // stretch of real silence (no speech, no playback, no running tool) hangs up.
@@ -383,9 +640,14 @@ export function useGeminiLive(options?: UseGeminiLiveOptions) {
       if (sessionMs >= SESSION_MAX_MS) { stop(); return; }
 
       analyser.getByteTimeDomainData(timeDomain);
-      const rms =
-        Math.sqrt(timeDomain.reduce((sum, v) => sum + (v - 128) ** 2, 0) / timeDomain.length) /
-        128;
+      // A muted mic uploads nothing, so it must not look like it does. The analyser is wired
+      // straight to the capture graph and kept reporting the room while push-to-talk was
+      // released: the waves danced along to speech the assistant could not hear, which is
+      // exactly the wrong thing to show. Report zero, and let nothing downstream react.
+      const rms = micMutedRef.current
+        ? 0
+        : Math.sqrt(timeDomain.reduce((sum, v) => sum + (v - 128) ** 2, 0) / timeDomain.length) /
+          128;
       useVoiceStore.getState().setMicVolume(Math.min(1, rms * 8));
       if (statusRef.current === 'speaking' && rms >= BARGE_IN_RMS) {
         bargeFrames += 1;
@@ -429,5 +691,8 @@ export function useGeminiLive(options?: UseGeminiLiveOptions) {
 
   useEffect(() => stop, [stop]);
 
-  return { status, errorMessage, lines, liveUser, liveModel, actions, activeTool, start, stop };
+  return {
+    status, errorMessage, lines, liveUser, liveModel, actions, activeTool,
+    start, stop, setMicMuted,
+  };
 }

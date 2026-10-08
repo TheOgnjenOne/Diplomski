@@ -10,12 +10,12 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import type { EventGuest, Invitation } from '@aph/types';
+import type { EventGuest, EventSentInvitation, Invitation } from '@aph/types';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/strategies/jwt.strategy';
 import { EventGuestsService } from './event-guests.service';
-import { toEventGuestDto, toInvitationDto } from './mappers/event-guest.mapper';
+import { toEventGuestDto, toEventSentInvitationDto, toInvitationDto } from './mappers/event-guest.mapper';
 import { InviteGuestDto } from './dto/invite-guest.dto';
 import { RespondInvitationDto } from './dto/respond-invitation.dto';
 
@@ -54,6 +54,11 @@ export class EventGuestsController {
   @Get('invitations')
   async invitations(@CurrentUser() user: AuthenticatedUser): Promise<Invitation[]> {
     return (await this.guests.listInvitations(user.id)).map(toInvitationDto);
+  }
+
+  @Get('invitations/sent')
+  async sentInvitations(@CurrentUser() user: AuthenticatedUser): Promise<EventSentInvitation[]> {
+    return (await this.guests.listSentInvitations(user.id)).map(toEventSentInvitationDto);
   }
 
   @Patch('invitations/:id')

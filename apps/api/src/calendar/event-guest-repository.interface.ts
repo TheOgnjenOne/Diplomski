@@ -11,6 +11,14 @@ export type GuestWithEvent = Prisma.EventGuestGetPayload<{
   include: { event: { include: { user: true } } };
 }>;
 
+/** A guest row joined with the invited user and a slim projection of the event (sent invitations). */
+export type GuestSent = Prisma.EventGuestGetPayload<{
+  include: {
+    user: true;
+    event: { select: { id: true; title: true; startTime: true; endTime: true; isAllDay: true } };
+  };
+}>;
+
 export interface EventGuestRepository {
   findByEventAndUser(eventId: string, userId: string): Promise<GuestWithUser | null>;
   create(eventId: string, userId: string): Promise<GuestWithUser>;
@@ -20,4 +28,5 @@ export interface EventGuestRepository {
   findInvitationsForUser(userId: string): Promise<GuestWithEvent[]>;
   findInvitationByIdForUser(id: string, userId: string): Promise<GuestWithEvent | null>;
   updateStatus(id: string, status: GuestStatus): Promise<GuestWithEvent>;
+  findSentByOwner(ownerUserId: string): Promise<GuestSent[]>;
 }

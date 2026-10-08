@@ -18,7 +18,7 @@ async function bootstrap(): Promise<void> {
   );
   app.useGlobalFilters(new HttpExceptionFilter());
 
-  const port = config.get<number>('PORT', 3001);
+  const port = config.get<number>('PORT', 4501);
   await app.listen(port);
   Logger.log(`API listening on http://localhost:${port}`, 'Bootstrap');
 }

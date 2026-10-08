@@ -1,4 +1,5 @@
 'use client';
+import { activeLocaleTag, useT } from '@/lib/i18n';
 
 import type { BusyInterval, Task } from '@aph/types';
 import { cn } from '@aph/ui';
@@ -19,9 +20,8 @@ interface TimeGridProps {
   days: DayCell[];
   itemMap: Map<string, CalendarItem[]>;
   taskMap: Map<string, Task[]>;
-  /** Free-busy overlay: a searched person's busy blocks + the day key they belong to. */
-  busy?: BusyInterval[];
-  busyDayKey?: string | null;
+  /** Free-busy overlay: searched people's busy blocks, keyed by day (see useCalendarPeople). */
+  busyByDay?: Map<string, BusyInterval[]>;
   personLabel?: string;
   onSelectItem: (item: CalendarItem) => void;
   onSelectTask: (task: Task) => void;
@@ -34,14 +34,14 @@ export function TimeGrid({
   days,
   itemMap,
   taskMap,
-  busy,
-  busyDayKey,
+  busyByDay,
   personLabel,
   onSelectItem,
   onSelectTask,
   onCreateAt,
   onSelectDay,
 }: TimeGridProps) {
+  const t = useT();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => new Date());
   const hourPx = usePreferencesStore((s) => s.calendarHourPx);
@@ -82,7 +82,7 @@ export function TimeGrid({
             )}
           >
             <span className="font-mono text-[0.65rem] uppercase tracking-[0.15em] text-muted">
-              {day.date.toLocaleDateString('en-US', { weekday: 'short' })}
+              {day.date.toLocaleDateString(activeLocaleTag(), { weekday: 'short' })}
             </span>
             <span
               className={cn(
@@ -99,7 +99,7 @@ export function TimeGrid({
       {hasAllDay && (
         <div className="flex border-b border-border bg-surface/30">
           <div className="flex w-14 shrink-0 items-center justify-end border-r border-border pr-2 font-mono text-[0.6rem] uppercase text-muted">
-            all-day
+            {t('calendar.allDayRow')}
           </div>
           {buckets.map((bucket, i) => (
             <div key={days[i].key} className="min-w-0 flex-1 space-y-1 border-r border-border p-1">
@@ -133,7 +133,7 @@ export function TimeGrid({
               day={day.date}
               items={buckets[i].timed}
               now={now}
-              busy={busyDayKey === day.key ? busy : undefined}
+              busy={busyByDay?.get(day.key)}
               personLabel={personLabel}
               onSelectItem={onSelectItem}
               onCreateAt={onCreateAt}

@@ -2,15 +2,17 @@
 
 import { cn } from '@aph/ui';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CheckCircle2, Eye, EyeOff, Layers, Mic, Moon, Palette, Radio, ShieldCheck, Sparkles, Sun, Timer, User } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { CheckCircle2, Eye, EyeOff, Layers, LogIn, Mic, Moon, Palette, Radio, ShieldCheck, Sparkles, Sun, Timer, User } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuthStore } from '@/stores/auth.store';
 import { useChangePassword, useUpdateProfile } from '@/hooks/use-settings';
 import { usePreferencesStore, type AppTheme, type VoiceName } from '@/stores/preferences.store';
+import { HandsFreeCard } from '@/components/settings/hands-free-card';
 import { useUiIntent } from '@/hooks/use-ui-intent';
 import { useT } from '@/lib/i18n';
 
 type SettingsTab = 'profile' | 'security' | 'voice';
+
 
 const TABS: { id: SettingsTab; labelKey: string; icon: React.ElementType }[] = [
   { id: 'profile', labelKey: 'settings.profile.title', icon: User },
@@ -89,8 +91,7 @@ export default function SettingsPage() {
     keepaliveEnabled, setKeepaliveEnabled,
     autoBriefingEnabled, setAutoBriefingEnabled,
     autoBriefingVoice, setAutoBriefingVoice,
-    wakeWord, setWakeWord,
-    wakeWordEnabled, setWakeWordEnabled,
+    voiceOnLogin, setVoiceOnLogin,
     saveAiIdentity,
   } = usePreferencesStore();
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
@@ -102,9 +103,18 @@ export default function SettingsPage() {
   useUiIntent('set_theme', useCallback((intent) => setTheme(intent.mode), [setTheme]));
   useUiIntent('set_voice', useCallback((intent) => setVoice(intent.name), [setVoice]));
   useUiIntent('set_voice_bg', useCallback((intent) => setVoiceBgMode(intent.mode), [setVoiceBgMode]));
+  useUiIntent('set_voice_keepalive', useCallback((intent) => setKeepaliveEnabled(intent.enabled), [setKeepaliveEnabled]));
+  useUiIntent('set_morning_briefing', useCallback((intent) => setAutoBriefingEnabled(intent.enabled), [setAutoBriefingEnabled]));
+  useUiIntent('set_briefing_auto_voice', useCallback((intent) => setAutoBriefingVoice(intent.enabled), [setAutoBriefingVoice]));
+  const setWakeWordEnabled = usePreferencesStore((s) => s.setWakeWordEnabled);
+  const setWakeWord = usePreferencesStore((s) => s.setWakeWord);
+  useUiIntent('set_wake_word_enabled', useCallback((intent) => setWakeWordEnabled(intent.enabled), [setWakeWordEnabled]));
+  useUiIntent('set_wake_word', useCallback((intent) => setWakeWord(intent.word), [setWakeWord]));
   useUiIntent('save_ai_identity', useCallback((intent) => {
     saveAiIdentity(intent.aiName, intent.userNickname);
   }, [saveAiIdentity]));
+
+
 
   // Profile
   const [fullName, setFullName] = useState(user?.fullName ?? '');
@@ -260,12 +270,12 @@ export default function SettingsPage() {
                 <div className="mt-5 rounded-xl border border-border bg-elevated p-4">
                   <div className="mb-3 flex items-center gap-2">
                     <Palette className="size-4 text-signal" />
-                    <span className="text-sm font-medium text-foreground">Appearance</span>
+                    <span className="text-sm font-medium text-foreground">{t('settings.extra.appearance')}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {([
-                      { id: 'dark', label: 'Dark', icon: Moon },
-                      { id: 'light', label: 'Light', icon: Sun },
+                      { id: 'dark', label: t('calendar.themeDark'), icon: Moon },
+                      { id: 'light', label: t('calendar.themeLight'), icon: Sun },
                     ] as { id: AppTheme; label: string; icon: React.ElementType }[]).map(({ id, label, icon: Icon }) => (
                       <button
                         key={id}
@@ -310,7 +320,7 @@ export default function SettingsPage() {
                     label={t('settings.security.newPassword')}
                     value={newPw}
                     onChange={setNewPw}
-                    placeholder="8+ characters"
+                    placeholder={t('settings.extra.passwordHint')}
                   />
                   <PasswordField
                     id="confirmPw"
@@ -347,7 +357,7 @@ export default function SettingsPage() {
                 <div className="mb-5 rounded-xl border border-border bg-elevated p-4">
                   <div className="mb-3 flex items-center gap-2">
                     <Layers className="size-4 text-signal" />
-                    <span className="text-sm font-medium text-foreground">Voice background effect</span>
+                    <span className="text-sm font-medium text-foreground">{t('settings.extra.voiceBg')}</span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {(['aura', 'full'] as const).map((mode) => (
@@ -362,7 +372,7 @@ export default function SettingsPage() {
                             : 'border-border text-muted hover:border-signal/40 hover:text-foreground',
                         )}
                       >
-                        {mode === 'aura' ? '✦ Aura glow' : '〰 Full-page wave'}
+                        {mode === 'aura' ? `✦ ${t('settings.extra.bgAura')}` : `〰 ${t('settings.extra.bgFull')}`}
                       </button>
                     ))}
                   </div>
@@ -391,7 +401,7 @@ export default function SettingsPage() {
                         <p className={cn('text-sm font-semibold', voice === v.name ? 'text-signal' : 'text-foreground')}>
                           {v.label}
                         </p>
-                        <p className="mt-0.5 text-xs leading-relaxed text-muted">{v.desc}</p>
+                        <p className="mt-0.5 text-xs leading-relaxed text-muted">{t(`settings.extra.voiceDesc.${v.name}`)}</p>
                       </div>
                     </button>
                   ))}
@@ -403,8 +413,8 @@ export default function SettingsPage() {
                     <div className="flex items-center gap-2">
                       <Timer className="size-4 shrink-0 text-signal" />
                       <div>
-                        <p className="text-sm font-medium text-foreground">Voice keepalive</p>
-                        <p className="text-xs text-muted">Reset the 60 s idle timer instead of disconnecting.</p>
+                        <p className="text-sm font-medium text-foreground">{t('settings.extra.keepalive')}</p>
+                        <p className="text-xs text-muted">{t('settings.extra.keepaliveHint')}</p>
                       </div>
                     </div>
                     <button
@@ -431,12 +441,12 @@ export default function SettingsPage() {
                 <div className="mt-3 rounded-xl border border-border bg-elevated p-4 space-y-3">
                   <div className="flex items-center gap-2">
                     <Sparkles className="size-4 text-signal" />
-                    <span className="text-sm font-medium text-foreground">Morning briefing</span>
+                    <span className="text-sm font-medium text-foreground">{t('settings.extra.briefing')}</span>
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <p className="text-sm text-foreground">Show daily briefing</p>
-                      <p className="text-xs text-muted">Stats overlay when you first open the app each day.</p>
+                      <p className="text-sm text-foreground">{t('settings.extra.briefingShow')}</p>
+                      <p className="text-xs text-muted">{t('settings.extra.briefingShowHint')}</p>
                     </div>
                     <button
                       type="button"
@@ -458,8 +468,8 @@ export default function SettingsPage() {
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <p className="text-sm text-foreground">Auto-start voice after briefing</p>
-                      <p className="text-xs text-muted">Starts a voice session when briefing is dismissed.</p>
+                      <p className="text-sm text-foreground">{t('settings.extra.briefingVoice')}</p>
+                      <p className="text-xs text-muted">{t('settings.extra.briefingVoiceHint')}</p>
                     </div>
                     <button
                       type="button"
@@ -482,47 +492,40 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                {/* ── Wake Word ── */}
-                <div className="mt-3 rounded-xl border border-border bg-elevated p-4 space-y-3">
+                {/* ── Hands-free activation ── */}
+                <HandsFreeCard />
+
+                {/* ── Connect voice on login ── */}
+                <div className="mt-3 rounded-xl border border-border bg-elevated p-4">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
-                      <Radio className="size-4 text-signal" />
+                      <LogIn className="size-4 text-signal" />
                       <div>
-                        <p className="text-sm font-medium text-foreground">Wake word</p>
-                        <p className="text-xs text-muted">Say the keyword to start voice hands-free (Chrome only).</p>
+                        <p className="text-sm font-medium text-foreground">
+                          {t('settings.loginVoice.title')}
+                        </p>
+                        <p className="text-xs text-muted">
+                          {t('settings.loginVoice.description')}
+                        </p>
                       </div>
                     </div>
                     <button
                       type="button"
                       role="switch"
-                      aria-checked={wakeWordEnabled}
-                      onClick={() => setWakeWordEnabled(!wakeWordEnabled)}
+                      aria-checked={voiceOnLogin}
+                      onClick={() => setVoiceOnLogin(!voiceOnLogin)}
                       className={cn(
                         'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none',
-                        wakeWordEnabled ? 'bg-signal' : 'bg-border',
+                        voiceOnLogin ? 'bg-signal' : 'bg-border',
                       )}
                     >
                       <span
                         className={cn(
                           'pointer-events-none inline-block size-5 transform rounded-full bg-background shadow ring-0 transition duration-200 ease-in-out',
-                          wakeWordEnabled ? 'translate-x-5' : 'translate-x-0',
+                          voiceOnLogin ? 'translate-x-5' : 'translate-x-0',
                         )}
                       />
                     </button>
-                  </div>
-                  <div>
-                    <label htmlFor="wakeWord" className="mb-1.5 block text-xs font-medium text-muted">
-                      Keyword
-                    </label>
-                    <input
-                      id="wakeWord"
-                      type="text"
-                      value={wakeWord}
-                      onChange={(e) => setWakeWord(e.target.value)}
-                      placeholder="e.g. hey nova"
-                      disabled={!wakeWordEnabled}
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted/50 outline-none transition-colors focus:border-signal/60 focus:ring-1 focus:ring-signal/20 disabled:opacity-40"
-                    />
                   </div>
                 </div>
               </div>

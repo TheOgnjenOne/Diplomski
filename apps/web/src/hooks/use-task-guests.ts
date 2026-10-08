@@ -37,11 +37,11 @@ export function useTaskSentInvitations() {
   });
 }
 
-const guestsKey = (taskId: string) => ['tasks', 'guests', taskId] as const;
+export const taskGuestsKey = (taskId: string) => ['tasks', 'guests', taskId] as const;
 
 export function useTaskGuests(taskId: string | null, enabled: boolean) {
   return useQuery({
-    queryKey: guestsKey(taskId ?? ''),
+    queryKey: taskGuestsKey(taskId ?? ''),
     queryFn: () => fetchTaskGuests(taskId as string),
     enabled: enabled && Boolean(taskId),
     refetchInterval: 30_000,
@@ -51,7 +51,7 @@ export function useTaskGuests(taskId: string | null, enabled: boolean) {
 function useInvalidateGuests(taskId: string): () => void {
   const client = useQueryClient();
   return () => {
-    void client.invalidateQueries({ queryKey: guestsKey(taskId) });
+    void client.invalidateQueries({ queryKey: taskGuestsKey(taskId) });
     void client.invalidateQueries({ queryKey: TASK_SENT_INVITATIONS_KEY });
   };
 }

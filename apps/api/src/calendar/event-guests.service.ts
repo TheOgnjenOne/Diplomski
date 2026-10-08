@@ -17,6 +17,7 @@ import {
   GuestAlreadyInvitedException,
   InvitedUserNotFoundException,
 } from './exceptions/guest-invite.exceptions';
+import { notificationTexts, emailTexts } from '../notifications/notification-texts';
 
 @Injectable()
 export class EventGuestsService {
@@ -62,7 +63,7 @@ export class EventGuestsService {
     // Notify the invitee in-app (best-effort — never fail the invite on notification error).
     void this.notifications
       .create(invitee.id, {
-        title: `You were invited to "${event.title}"`,
+        title: notificationTexts.eventInvite(event.title),
         body: null,
         kind: 'event_invite',
         entityId: eventId,
@@ -70,14 +71,11 @@ export class EventGuestsService {
       .catch(() => undefined);
 
     // Send email notification (best-effort).
-    const start = new Date(event.startTime).toLocaleString('en-US', {
-      weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-    });
     void this.email
       .send(
         invitee.email,
-        `You're invited to "${event.title}"`,
-        `Hi${invitee.fullName ? ` ${invitee.fullName}` : ''},\n\nYou have been invited to the event "${event.title}" on ${start}.\n\nOpen the app to accept or decline.\n\n— AI Productivity Hub`,
+        emailTexts.eventInviteSubject(event.title),
+        emailTexts.eventInviteBody(invitee.fullName, event.title, event.startTime),
       )
       .catch(() => undefined);
 
@@ -97,6 +95,10 @@ export class EventGuestsService {
     return this.guests.findInvitationsForUser(userId);
   }
 
+  listSentInvitations(userId: string) {
+    return this.guests.findSentByOwner(userId);
+  }
+
   async respond(invitationId: string, userId: string, status: GuestResponse): Promise<GuestWithEvent> {
     const invitation = await this.guests.findInvitationByIdForUser(invitationId, userId);
     if (!invitation) {
@@ -110,10 +112,8 @@ export class EventGuestsService {
         const event = updated.event;
         const guest = await this.users.getById(userId);
         const guestName = guest.fullName ?? guest.email;
-        const statusLabel =
-          status === 'accepted' ? 'accepted' : status === 'maybe' ? 'tentatively accepted' : 'declined';
         await this.notifications.create(event.userId, {
-          title: `${guestName} ${statusLabel} "${event.title}"`,
+          title: notificationTexts.rsvp(guestName, status as 'accepted' | 'maybe' | 'declined', event.title),
           body: null,
           kind: 'rsvp_response',
           entityId: event.id,

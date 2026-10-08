@@ -3,7 +3,7 @@ import type { AgentToolName } from '@aph/types';
 import { CalendarEventsService } from '../../calendar/calendar-events.service';
 import type { UpdateCalendarEventDto } from '../../calendar/dto/update-calendar-event.dto';
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool.interface';
-import { asBoolean, asString, localIso, masterEventId, missingParam, toToolError } from './tool-io';
+import { asBoolean, asDateArg, asString, badDate, dateIso, localIso, masterEventId, missingParam, toToolError } from './tool-io';
 
 @Injectable()
 export class UpdateCalendarEventTool implements AgentTool {
@@ -24,18 +24,26 @@ export class UpdateCalendarEventTool implements AgentTool {
     const dto: UpdateCalendarEventDto = {};
     const title = asString(input.title);
     if (title) dto.title = title;
-    const startTime = asString(input.start_time);
-    if (startTime) dto.startTime = startTime;
-    const endTime = asString(input.end_time);
-    if (endTime) dto.endTime = endTime;
+    const startTime = asDateArg(input.start_time);
+    if (startTime && !startTime.ok) return badDate('Edit event', 'start_time', startTime.error);
+    const startIso = dateIso(startTime);
+    if (startIso) dto.startTime = startIso;
+    const endTime = asDateArg(input.end_time);
+    if (endTime && !endTime.ok) return badDate('Edit event', 'end_time', endTime.error);
+    const endIso = dateIso(endTime);
+    if (endIso) dto.endTime = endIso;
     const location = asString(input.location);
     if (location) dto.location = location;
     const description = asString(input.description);
     if (description) dto.description = description;
     const recurrenceRule = asString(input.recurrence_rule);
     if (recurrenceRule !== undefined) dto.recurrenceRule = recurrenceRule;
-    const recurrenceUntil = asString(input.recurrence_until);
-    if (recurrenceUntil !== undefined) dto.recurrenceUntil = recurrenceUntil;
+    const recurrenceUntil = asDateArg(input.recurrence_until);
+    if (recurrenceUntil && !recurrenceUntil.ok) {
+      return badDate('Edit event', 'recurrence_until', recurrenceUntil.error);
+    }
+    const untilIso = dateIso(recurrenceUntil);
+    if (untilIso !== undefined) dto.recurrenceUntil = untilIso;
     const isAllDay = asBoolean(input.is_all_day);
     if (isAllDay !== undefined) dto.isAllDay = isAllDay;
     const isPrivate = asBoolean(input.is_private);

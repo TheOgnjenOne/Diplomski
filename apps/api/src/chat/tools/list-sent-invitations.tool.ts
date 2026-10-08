@@ -8,7 +8,7 @@ import { toToolError } from './tool-io';
 export class ListSentInvitationsTool implements AgentTool {
   readonly name: AgentToolName = 'list_sent_invitations';
   readonly description =
-    'Lists task-collaborator invitations the user has SENT (who they invited and whether each accepted). Complements list_invitations, which shows RECEIVED invitations.';
+    'Lists task-collaborator invitations the user has SENT (who they invited and whether each accepted). Complements list_task_invitations, which shows RECEIVED task invitations.';
   readonly parameters = '(no parameters)';
 
   constructor(private readonly guests: TaskGuestsService) {}

@@ -1,5 +1,6 @@
 'use client';
 
+import { activeLocaleTag, useT } from '@/lib/i18n';
 import type { Task } from '@aph/types';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, Copy, Loader2, Search, UserRound, X } from 'lucide-react';
@@ -13,10 +14,10 @@ const PRIORITY_DOT: Record<Task['priority'], string> = {
   high: 'bg-danger',
 };
 
-const STATUS_LABEL: Record<Task['status'], string> = {
-  pending: 'Pending',
-  in_progress: 'In progress',
-  done: 'Done',
+const STATUS_KEY: Record<Task['status'], string> = {
+  pending: 'tasks.status.pending',
+  in_progress: 'tasks.status.in_progress',
+  done: 'tasks.status.done',
 };
 
 interface ContactOption {
@@ -32,6 +33,7 @@ interface ContactTaskCardProps {
 }
 
 function ContactTaskCard({ task, onCopy, copying }: ContactTaskCardProps) {
+  const t = useT();
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
@@ -47,11 +49,11 @@ function ContactTaskCard({ task, onCopy, copying }: ContactTaskCardProps) {
             <p className="mt-0.5 line-clamp-2 text-xs text-muted">{task.description}</p>
           )}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-            <span>{STATUS_LABEL[task.status]}</span>
+            <span>{t(STATUS_KEY[task.status])}</span>
             {task.dueDate && (
               <span>
                 Due{' '}
-                {new Date(task.dueDate).toLocaleDateString('en-US', {
+                {new Date(task.dueDate).toLocaleDateString(activeLocaleTag(), {
                   month: 'short',
                   day: 'numeric',
                 })}
@@ -72,7 +74,7 @@ function ContactTaskCard({ task, onCopy, copying }: ContactTaskCardProps) {
           type="button"
           onClick={() => onCopy(task)}
           disabled={copying}
-          title="Copy to my tasks"
+          title={t('ui.contactTasks.copy')}
           className="shrink-0 rounded-lg border border-border p-1.5 text-muted opacity-0 transition-all group-hover:opacity-100 hover:border-signal/40 hover:bg-signal/10 hover:text-signal disabled:opacity-40"
         >
           {copying ? (
@@ -87,6 +89,7 @@ function ContactTaskCard({ task, onCopy, copying }: ContactTaskCardProps) {
 }
 
 export function ContactTasksPanel() {
+  const t = useT();
   const { data: contacts } = useContacts();
   const [selected, setSelected] = useState<ContactOption | null>(null);
   const [dropOpen, setDropOpen] = useState(false);
@@ -137,7 +140,7 @@ export function ContactTasksPanel() {
     <div className="rounded-2xl border border-border bg-surface p-4">
       <div className="mb-3 flex items-center gap-2">
         <UserRound className="size-4 text-signal" />
-        <span className="text-sm font-medium text-foreground">Contact tasks</span>
+        <span className="text-sm font-medium text-foreground">{t('ui.contactTasks.title')}</span>
       </div>
 
       {/* Contact picker */}
@@ -148,7 +151,7 @@ export function ContactTasksPanel() {
           className="flex w-full items-center justify-between gap-2 rounded-xl border border-border bg-elevated px-3 py-2 text-sm transition-colors hover:border-signal/40"
         >
           <span className={selected ? 'text-foreground' : 'text-muted'}>
-            {selected ? (selected.fullName ?? selected.email) : 'Select a contact…'}
+            {selected ? (selected.fullName ?? selected.email) : t('ui.contactTasks.select')}
           </span>
           <div className="flex items-center gap-1.5 text-muted">
             {selected && (
@@ -182,12 +185,12 @@ export function ContactTasksPanel() {
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search…"
+                  placeholder={t('ui.contactTasks.search')}
                   className="w-full rounded-lg bg-surface py-1 pl-7 pr-2 text-sm text-foreground placeholder:text-muted focus:outline-none"
                 />
               </div>
               {filtered.length === 0 ? (
-                <p className="px-3 py-3 text-center text-xs text-muted">No contacts found.</p>
+                <p className="px-3 py-3 text-center text-xs text-muted">{t('ui.contactTasks.none')}</p>
               ) : (
                 filtered.map((c) => (
                   <button

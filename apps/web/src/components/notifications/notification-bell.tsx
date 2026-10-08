@@ -115,7 +115,7 @@ export function NotificationBell() {
         ref={buttonRef}
         type="button"
         onClick={handleToggle}
-        aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ''}`}
+        aria-label={`${t('a11y.notifications')}${unread > 0 ? ` (${unread} ${t('a11y.unreadCount')})` : ''}`}
         className={cn(
           'relative flex size-9 items-center justify-center rounded-xl text-muted transition-colors hover:bg-surface hover:text-foreground',
           open && 'bg-surface text-foreground',

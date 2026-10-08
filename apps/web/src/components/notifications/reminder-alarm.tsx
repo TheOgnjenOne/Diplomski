@@ -5,6 +5,7 @@ import { AlarmClock, BellOff, Clock } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useAlarmStore } from '@/stores/alarm.store';
 import { useUiIntent } from '@/hooks/use-ui-intent';
+import { useT } from '@/lib/i18n';
 
 function useAlarmAudio(active: boolean) {
   const ctxRef = useRef<AudioContext | null>(null);
@@ -47,6 +48,20 @@ function useAlarmAudio(active: boolean) {
 
 export function ReminderAlarm() {
   const { active, snooze, dismiss } = useAlarmStore();
+  const t = useT();
+  const dismissRef = useRef<HTMLButtonElement | null>(null);
+
+  // A ringing alarm takes over the screen, so it behaves like a modal: Escape silences it and
+  // focus lands on the dismiss button instead of staying behind the overlay.
+  useEffect(() => {
+    if (!active) return;
+    dismissRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dismiss();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active, dismiss]);
   useAlarmAudio(Boolean(active));
 
   // AI can dismiss/snooze the ringing alarm by voice or chat (BUG-10).
@@ -62,6 +77,9 @@ export function ReminderAlarm() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           className="fixed inset-0 z-[9999] flex items-center justify-center"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="alarm-naslov"
         >
           {/* Pulsing background */}
           <motion.div
@@ -87,9 +105,9 @@ export function ReminderAlarm() {
             </motion.div>
 
             <p className="text-center font-mono text-xs uppercase tracking-[0.2em] text-signal">
-              Reminder
+              {t('notifications.alarm.label')}
             </p>
-            <h2 className="mt-2 text-center text-xl font-semibold text-foreground">
+            <h2 id="alarm-naslov" className="mt-2 text-center text-xl font-semibold text-foreground">
               {active.title}
             </h2>
             {active.body && (
@@ -103,15 +121,16 @@ export function ReminderAlarm() {
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-border bg-elevated px-4 py-2.5 text-sm font-medium text-muted transition-colors hover:bg-elevated/80 hover:text-foreground"
               >
                 <Clock className="size-4" />
-                Snooze 10 min
+                {t('notifications.alarm.snooze')}
               </button>
               <button
                 type="button"
+                ref={dismissRef}
                 onClick={dismiss}
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-signal px-4 py-2.5 text-sm font-medium text-background transition-opacity hover:opacity-90"
               >
                 <BellOff className="size-4" />
-                Dismiss
+                {t('notifications.alarm.dismiss')}
               </button>
             </div>
           </motion.div>

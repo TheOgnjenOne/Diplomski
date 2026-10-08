@@ -3,7 +3,7 @@ import { TASK_PRIORITIES, TASK_STATUSES, type AgentToolName } from '@aph/types';
 import { TasksService } from '../../tasks/tasks.service';
 import type { CreateTaskDto } from '../../tasks/dto/create-task.dto';
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool.interface';
-import { asBoolean, asOneOf, asString, missingParam, toToolError } from './tool-io';
+import { asBoolean, asDateArg, asOneOf, asString, badDate, dateIso, missingParam, toToolError } from './tool-io';
 
 @Injectable()
 export class CreateTaskTool implements AgentTool {
@@ -11,7 +11,7 @@ export class CreateTaskTool implements AgentTool {
   readonly description = 'Creates a new task for the user.';
   readonly parameters =
     'title (required), description, start_date (ISO 8601), due_date (ISO 8601), priority (low|medium|high),' +
-    ' status (pending|in_progress|done — default pending), category_id (from list_categories),' +
+    ' status (pending|in_progress|done, default pending), category_id (from list_categories),' +
     ' show_on_calendar (boolean), is_private (boolean)';
 
   constructor(private readonly tasks: TasksService) {}
@@ -19,22 +19,14 @@ export class CreateTaskTool implements AgentTool {
   async execute(ctx: AgentToolContext, input: Record<string, unknown>): Promise<AgentToolResult> {
     const title = asString(input.title);
     if (!title) return missingParam('Create task', 'title');
-    const rawDate = asString(input.due_date);
-    if (rawDate !== undefined && isNaN(new Date(rawDate).getTime())) {
-      return {
-        ok: false,
-        summary: 'Create task: failed.',
-        observation: `Error: due_date "${rawDate}" is not a valid ISO 8601 date. Omit it or use the format YYYY-MM-DDTHH:mm:ss±HH:mm.`,
-      };
-    }
-    const rawStart = asString(input.start_date);
-    if (rawStart !== undefined && isNaN(new Date(rawStart).getTime())) {
-      return {
-        ok: false,
-        summary: 'Create task: failed.',
-        observation: `Error: start_date "${rawStart}" is not a valid ISO 8601 date. Omit it or use the format YYYY-MM-DDTHH:mm:ss±HH:mm.`,
-      };
-    }
+    // Normalized, not merely parsed: a bare "2026-09-12" would otherwise land at 02:00 local
+    // (UTC midnight) instead of on the day the user actually named.
+    const due = asDateArg(input.due_date);
+    if (due && !due.ok) return badDate('Create task', 'due_date', due.error);
+    const rawDate = dateIso(due);
+    const start = asDateArg(input.start_date);
+    if (start && !start.ok) return badDate('Create task', 'start_date', start.error);
+    const rawStart = dateIso(start);
     try {
       const dto: CreateTaskDto = {
         title,

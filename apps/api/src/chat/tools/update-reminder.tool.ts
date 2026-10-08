@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AgentToolName } from '@aph/types';
 import { RemindersService } from '../../reminders/reminders.service';
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool.interface';
-import { asBoolean, asString, localIso, missingParam, toToolError } from './tool-io';
+import { asBoolean, asDateArg, asString, badDate, dateIso, localIso, missingParam, toToolError } from './tool-io';
 
 @Injectable()
 export class UpdateReminderTool implements AgentTool {
@@ -19,9 +19,11 @@ export class UpdateReminderTool implements AgentTool {
   async execute(ctx: AgentToolContext, input: Record<string, unknown>): Promise<AgentToolResult> {
     const id = asString(input.reminder_id);
     if (!id) return missingParam('Update reminder', 'reminder_id');
+    const when = asDateArg(input.reminder_time);
+    if (when && !when.ok) return badDate('Update reminder', 'reminder_time', when.error);
     try {
       const reminder = await this.reminders.update(id, ctx.userId, {
-        reminderTime: asString(input.reminder_time),
+        reminderTime: dateIso(when),
         taskId: asString(input.task_id),
         eventId: asString(input.event_id),
         message: asString(input.message) ?? undefined,

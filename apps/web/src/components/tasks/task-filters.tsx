@@ -10,6 +10,7 @@ interface TaskFiltersProps {
   onPriorityChange: (value: TaskPriority | '') => void;
   categoryId: string;
   onCategoryChange: (value: string) => void;
+  hideCategory?: boolean;
 }
 
 export function TaskFilters({
@@ -17,6 +18,7 @@ export function TaskFilters({
   onPriorityChange,
   categoryId,
   onCategoryChange,
+  hideCategory,
 }: TaskFiltersProps) {
   const { data: categories } = useCategories();
   const t = useT();
@@ -36,15 +38,17 @@ export function TaskFilters({
 
   return (
     <div className="flex items-center gap-2">
-      <div className="w-40">
-        <Dropdown
-          aria-label={t('tasks.filter.allCategories')}
-          value={categoryId}
-          onChange={onCategoryChange}
-          options={categoryFilter}
-          className="h-9 text-xs"
-        />
-      </div>
+      {!hideCategory && (
+        <div className="w-40">
+          <Dropdown
+            aria-label={t('tasks.filter.allCategories')}
+            value={categoryId}
+            onChange={onCategoryChange}
+            options={categoryFilter}
+            className="h-9 text-xs"
+          />
+        </div>
+      )}
       <div className="w-40">
         <Dropdown
           aria-label={t('tasks.filter.allPriorities')}

@@ -78,7 +78,11 @@ export class ChatService {
       yield { type: 'done', message: toChatMessageDto(assistant) };
     } catch (error) {
       this.logger.error('Agent loop failed.', error as Error);
-      const message = 'Sorry, an error occurred while communicating with the AI service.';
+      // The message lands in the transcript, so it follows the language the user is writing in.
+      const message =
+        locale === 'sr'
+          ? 'Izvini, došlo je do greške u komunikaciji sa AI servisom. Pokušaj ponovo za koji trenutak.'
+          : 'Sorry, an error occurred while communicating with the AI service. Please try again in a moment.';
       await this.repo.addMessage(sessionId, { role: 'assistant', content: message, actions: null });
       yield { type: 'error', message };
     }

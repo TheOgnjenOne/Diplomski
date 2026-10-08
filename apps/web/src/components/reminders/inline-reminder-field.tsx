@@ -1,4 +1,5 @@
 'use client';
+import { activeLocaleTag, useT } from '@/lib/i18n';
 
 import { REMINDER_OFFSETS } from '@aph/types';
 import { Dropdown, Field, Switch, cn } from '@aph/ui';
@@ -28,7 +29,6 @@ interface InlineReminderFieldProps {
   onChange: (v: InlineReminderValue) => void;
 }
 
-const OFFSET_OPTIONS = REMINDER_OFFSETS.map((o) => ({ value: String(o.minutes), label: o.label }));
 
 /**
  * Compact reminder widget embedded in task/event create dialogs.
@@ -36,6 +36,8 @@ const OFFSET_OPTIONS = REMINDER_OFFSETS.map((o) => ({ value: String(o.minutes), 
  * Returns the resolved reminder ISO string (or null if disabled / base not set / time in past).
  */
 export function InlineReminderField({ baseIso, value, onChange }: InlineReminderFieldProps) {
+  const t = useT();
+  const offsetOptions = REMINDER_OFFSETS.map((o) => ({ value: String(o.minutes), label: t(`reminders.inline.offsets.m${o.minutes}`) }));
   const resolvedTime = baseIso ? offsetToLocalInput(baseIso, value.offsetMinutes) : null;
   const isFuture = resolvedTime
     ? new Date(resolvedTime).getTime() > Date.now()
@@ -48,26 +50,26 @@ export function InlineReminderField({ baseIso, value, onChange }: InlineReminder
       <Switch
         checked={value.enabled}
         onChange={(enabled) => onChange({ ...value, enabled })}
-        label="Set a reminder"
+        label={t('reminders.inline.label')}
         hint={
           value.enabled && baseIso
             ? isFuture
-              ? `Will fire at: ${new Date(resolvedTime!).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
-              : 'Base time is in the past — no reminder will be created.'
+              ? `${t('reminders.inline.willFire')} ${new Date(resolvedTime!).toLocaleString(activeLocaleTag(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+              : t('reminders.inline.past')
             : value.enabled && !baseIso
-            ? 'Set a date/time first.'
+            ? t('reminders.inline.noBase')
             : undefined
         }
       />
 
       {value.enabled && (
         <div className="space-y-2 pl-1">
-          <Field label="How far before">
+          <Field label={t('reminders.inline.howFar')}>
             <Dropdown
-              aria-label="Offset"
+              aria-label={t('reminders.inline.howFar')}
               value={String(value.offsetMinutes)}
               onChange={(v) => onChange({ ...value, offsetMinutes: Number(v) })}
-              options={OFFSET_OPTIONS}
+              options={offsetOptions}
             />
           </Field>
 
@@ -80,7 +82,7 @@ export function InlineReminderField({ baseIso, value, onChange }: InlineReminder
                 onChange={(e) => onChange({ ...value, channelInApp: e.target.checked })}
               />
               <Bell className="size-3.5" />
-              In-app
+              {t('reminders.inline.inApp')}
             </label>
             <label className="flex items-center gap-2 text-sm text-muted cursor-pointer">
               <input
@@ -89,7 +91,7 @@ export function InlineReminderField({ baseIso, value, onChange }: InlineReminder
                 checked={value.channelEmail}
                 onChange={(e) => onChange({ ...value, channelEmail: e.target.checked })}
               />
-              Email
+              {t('reminders.inline.email')}
             </label>
           </div>
         </div>

@@ -1,4 +1,5 @@
 'use client';
+import { activeLocaleTag, useT } from '@/lib/i18n';
 
 import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarDays, CheckSquare, Sparkles } from 'lucide-react';
@@ -9,9 +10,9 @@ import { useVoiceStore } from '@/stores/voice.store';
 import { useCalendarEvents } from '@/hooks/use-calendar';
 import { useTasks } from '@/hooks/use-tasks';
 
-function greetingText(name: string | null | undefined): string {
+function greetingText(name: string | null | undefined, t: (key: string) => string): string {
   const hour = new Date().getHours();
-  const salutation = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const salutation = hour < 12 ? t('overview.greetingMorning') : hour < 18 ? t('overview.greetingAfternoon') : t('overview.greetingEvening');
   const first = name?.split(' ')[0];
   return first ? `${salutation}, ${first}` : salutation;
 }
@@ -27,10 +28,11 @@ function isToday(iso: string): boolean {
 }
 
 function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return new Date(iso).toLocaleTimeString(activeLocaleTag(), { hour: 'numeric', minute: '2-digit' });
 }
 
 function MorningBriefingCard({ onDismiss }: { onDismiss: () => void }) {
+  const t = useT();
   const user = useAuthStore((s) => s.user);
   const events = useCalendarEvents();
   const tasks = useTasks({});
@@ -44,7 +46,7 @@ function MorningBriefingCard({ onDismiss }: { onDismiss: () => void }) {
   const highPriority = openTasks.filter((t) => t.priority === 'high').length;
   const loaded = !events.isLoading && !tasks.isLoading;
 
-  const dateLabel = new Date().toLocaleDateString('en-US', {
+  const dateLabel = new Date().toLocaleDateString(activeLocaleTag(), {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
@@ -71,7 +73,7 @@ function MorningBriefingCard({ onDismiss }: { onDismiss: () => void }) {
 
       {/* Greeting */}
       <h1 className="mb-1 text-center font-display text-3xl font-semibold leading-tight text-foreground">
-        {greetingText(user?.fullName)}
+        {greetingText(user?.fullName, t)}
       </h1>
       <p className="mb-8 text-center text-sm text-muted">{dateLabel}</p>
 
@@ -87,11 +89,11 @@ function MorningBriefingCard({ onDismiss }: { onDismiss: () => void }) {
           <div className="rounded-2xl border border-border bg-elevated p-4">
             <div className="mb-2 flex items-center gap-1.5 text-signal">
               <CalendarDays className="size-3.5" />
-              <span className="text-[0.65rem] font-medium uppercase tracking-wider">Events today</span>
+              <span className="text-[0.65rem] font-medium uppercase tracking-wider">{t('ui.briefing.eventsToday')}</span>
             </div>
             <p className="font-display text-2xl font-semibold text-foreground">{todayEvents.length}</p>
             <p className="mt-1 truncate text-xs text-muted">
-              {firstEvent ? `Next at ${formatTime(firstEvent.startTime)}` : 'Free schedule'}
+              {firstEvent ? `${t('ui.briefing.nextAt')} ${formatTime(firstEvent.startTime)}` : t('ui.briefing.free')}
             </p>
           </div>
 
@@ -99,15 +101,15 @@ function MorningBriefingCard({ onDismiss }: { onDismiss: () => void }) {
           <div className="rounded-2xl border border-border bg-elevated p-4">
             <div className="mb-2 flex items-center gap-1.5 text-signal">
               <CheckSquare className="size-3.5" />
-              <span className="text-[0.65rem] font-medium uppercase tracking-wider">Open tasks</span>
+              <span className="text-[0.65rem] font-medium uppercase tracking-wider">{t('ui.briefing.openTasks')}</span>
             </div>
             <p className="font-display text-2xl font-semibold text-foreground">{openTasks.length}</p>
             <p className="mt-1 text-xs text-muted">
               {openTasks.length === 0
-                ? 'All done!'
+                ? t('ui.briefing.allDone')
                 : highPriority > 0
-                ? `${highPriority} high priority`
-                : 'No high priority'}
+                ? `${highPriority} ${t('ui.briefing.highPriority')}`
+                : t('ui.briefing.noHigh')}
             </p>
           </div>
         </motion.div>
@@ -119,9 +121,9 @@ function MorningBriefingCard({ onDismiss }: { onDismiss: () => void }) {
         onClick={onDismiss}
         className="w-full rounded-xl bg-signal py-3 text-sm font-semibold text-background transition-opacity hover:opacity-90"
       >
-        Get started
+        {t('ui.briefing.start')}
       </button>
-      <p className="mt-3 text-center text-xs text-muted/60">Click anywhere to dismiss</p>
+      <p className="mt-3 text-center text-xs text-muted/60">{t('ui.briefing.dismiss')}</p>
     </motion.div>
   );
 }
@@ -136,6 +138,7 @@ export function MorningBriefing() {
   const autoBriefingEnabled = usePreferencesStore((s) => s.autoBriefingEnabled);
   const autoBriefingVoice = usePreferencesStore((s) => s.autoBriefingVoice);
   const requestVoiceStart = useVoiceStore((s) => s.requestStart);
+  const setBriefingActive = useVoiceStore((s) => s.setBriefingActive);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -144,12 +147,15 @@ export function MorningBriefing() {
     if (localStorage.getItem(key)) return;
     localStorage.setItem(key, '1');
     setVisible(true);
-  }, [autoBriefingEnabled]);
+    // Claim the screen so the "connect voice on login" auto-start doesn't fire underneath us.
+    setBriefingActive(true);
+  }, [autoBriefingEnabled, setBriefingActive]);
 
   const dismiss = useCallback(() => {
     setVisible(false);
+    setBriefingActive(false);
     if (autoBriefingVoice) setTimeout(() => requestVoiceStart(true), 700);
-  }, [autoBriefingVoice, requestVoiceStart]);
+  }, [autoBriefingVoice, requestVoiceStart, setBriefingActive]);
 
   // Auto-dismiss after 20 s in case the user walks away
   useEffect(() => {

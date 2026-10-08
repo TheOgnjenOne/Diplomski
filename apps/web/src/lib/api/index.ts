@@ -1,6 +1,5 @@
 export * from './client';
 export * from './auth';
-export * from './health';
 export * from './tasks';
 export * from './categories';
 export * from './calendar';

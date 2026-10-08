@@ -3,7 +3,7 @@ import type { AgentToolName } from '@aph/types';
 import { CalendarEventsService } from '../../calendar/calendar-events.service';
 import type { CreateCalendarEventDto } from '../../calendar/dto/create-calendar-event.dto';
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool.interface';
-import { asBoolean, asString, localIso, missingParam, toToolError } from './tool-io';
+import { asBoolean, asDateArg, asString, badDate, dateIso, localIso, missingParam, toToolError } from './tool-io';
 
 @Injectable()
 export class CreateCalendarEventTool implements AgentTool {
@@ -20,21 +20,25 @@ export class CreateCalendarEventTool implements AgentTool {
   async execute(ctx: AgentToolContext, input: Record<string, unknown>): Promise<AgentToolResult> {
     const title = asString(input.title);
     if (!title) return missingParam('Schedule event', 'title');
-    const startTime = asString(input.start_time);
-    if (!startTime) return missingParam('Schedule event', 'start_time');
-    const endTime = asString(input.end_time);
-    if (!endTime) return missingParam('Schedule event', 'end_time');
+    const start = asDateArg(input.start_time);
+    if (!start) return missingParam('Schedule event', 'start_time');
+    if (!start.ok) return badDate('Schedule event', 'start_time', start.error);
+    const end = asDateArg(input.end_time);
+    if (!end) return missingParam('Schedule event', 'end_time');
+    if (!end.ok) return badDate('Schedule event', 'end_time', end.error);
+    const until = asDateArg(input.recurrence_until);
+    if (until && !until.ok) return badDate('Schedule event', 'recurrence_until', until.error);
     try {
       const dto: CreateCalendarEventDto = {
         title,
-        startTime,
-        endTime,
+        startTime: start.iso,
+        endTime: end.iso,
         location: asString(input.location) ?? null,
         description: asString(input.description) ?? null,
         isAllDay: asBoolean(input.is_all_day),
         isPrivate: asBoolean(input.is_private),
         recurrenceRule: asString(input.recurrence_rule) ?? null,
-        recurrenceUntil: asString(input.recurrence_until) ?? null,
+        recurrenceUntil: dateIso(until) ?? null,
       };
       const event = await this.events.create(ctx.userId, dto);
       return {

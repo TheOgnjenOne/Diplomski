@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { ArrowDownUp, LayoutGrid, List, Loader2, Plus, Tags } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { CategoryManagerDialog } from '@/components/categories/category-manager-dialog';
+import { CategorySidebar } from '@/components/categories/category-sidebar';
 import { ReminderFormDialog } from '@/components/reminders/reminder-form-dialog';
 import { DeleteTaskDialog } from '@/components/tasks/delete-task-dialog';
 import { TaskBoard } from '@/components/tasks/task-board';
@@ -35,9 +36,10 @@ export default function TasksPage() {
 
   const filters: TaskFiltersType = {};
   if (priority) filters.priority = priority;
-  if (categoryId) filters.categoryId = categoryId;
+  // List view filters by category client-side (via the sidebar), so the sidebar can show per-category counts.
+  if (categoryId && viewMode === 'kanban') filters.categoryId = categoryId;
   const { data: rawTasks, isLoading, isError } = useTasks(filters);
-  const tasks = useMemo(() => {
+  const sortedTasks = useMemo(() => {
     if (!rawTasks || !sortByDate) return rawTasks;
     return [...rawTasks].sort((a, b) => {
       // Undated tasks always sink to the bottom, regardless of direction (avoids Infinity/NaN).
@@ -49,6 +51,10 @@ export default function TasksPage() {
       return sortByDate === 'asc' ? aTime - bTime : bTime - aTime;
     });
   }, [rawTasks, sortByDate]);
+  const tasks = useMemo(() => {
+    if (viewMode !== 'list' || !categoryId || !sortedTasks) return sortedTasks;
+    return sortedTasks.filter((tk) => tk.category?.id === categoryId);
+  }, [sortedTasks, viewMode, categoryId]);
   const statusMutation = useUpdateTaskStatus();
 
   const setPageContext = usePageContextStore((s) => s.setContext);
@@ -124,6 +130,7 @@ export default function TasksPage() {
   useUiIntent('filter_category', (intent) => setCategoryId(intent.categoryId));
   useUiIntent('filter_priority', (intent) => setPriority((intent.priority as TaskPriority) || ''));
   useUiIntent('set_tasks_view', (intent) => setViewMode(intent.view));
+  useUiIntent('sort_tasks', (intent) => setSortByDate(intent.order === 'none' ? null : intent.order));
   useUiIntent('open_task', (intent) => {
     setCategoryId('');
     setPriority('');
@@ -178,12 +185,13 @@ export default function TasksPage() {
             onPriorityChange={setPriority}
             categoryId={categoryId}
             onCategoryChange={setCategoryId}
+            hideCategory={viewMode === 'list'}
           />
           <div className="flex items-center rounded-xl border border-border bg-surface p-0.5">
             <button
               type="button"
               onClick={() => setViewMode('kanban')}
-              title="Kanban view"
+              title={t('a11y.kanbanView')}
               className={`flex size-8 items-center justify-center rounded-[0.6rem] transition-colors ${viewMode === 'kanban' ? 'bg-elevated text-signal shadow-sm' : 'text-muted hover:text-foreground'}`}
             >
               <LayoutGrid className="size-4" />
@@ -191,7 +199,7 @@ export default function TasksPage() {
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              title="List view"
+              title={t('a11y.listView')}
               className={`flex size-8 items-center justify-center rounded-[0.6rem] transition-colors ${viewMode === 'list' ? 'bg-elevated text-signal shadow-sm' : 'text-muted hover:text-foreground'}`}
             >
               <List className="size-4" />
@@ -199,7 +207,7 @@ export default function TasksPage() {
           </div>
           <button
             type="button"
-            title={sortByDate === null ? 'Sort by date' : sortByDate === 'asc' ? 'Sort: oldest first (click to reverse)' : 'Sort: newest first (click to clear)'}
+            title={sortByDate === null ? t('a11y.sortByDate') : sortByDate === 'asc' ? t('a11y.sortOldest') : t('a11y.sortNewest')}
             onClick={() => setSortByDate((s) => s === null ? 'asc' : s === 'asc' ? 'desc' : null)}
             className={`flex size-8 items-center justify-center rounded-xl border border-border transition-colors ${sortByDate ? 'bg-signal/15 text-signal border-signal/30' : 'bg-surface text-muted hover:text-foreground'}`}
           >
@@ -231,7 +239,7 @@ export default function TasksPage() {
 
         {showEmptyState && <TasksEmptyState onCreate={openCreate} />}
 
-        {!isLoading && !isError && hasTasks && viewMode === 'kanban' && (
+        {!isLoading && !isError && !showEmptyState && hasTasks && viewMode === 'kanban' && (
           <TaskBoard
             tasks={tasks}
             onEdit={openEdit}
@@ -242,18 +250,33 @@ export default function TasksPage() {
           />
         )}
 
-        {!isLoading && !isError && hasTasks && viewMode === 'list' && (
-          <TaskListByCategory
-            tasks={tasks}
-            onEdit={openEdit}
-            onDelete={setDeleting}
-            onStatusChange={changeStatus}
-            onRemind={setReminderTask}
-            onOpenUpdates={openUpdates}
-          />
+        {!isLoading && !isError && !showEmptyState && viewMode === 'list' && (
+          <div className="flex gap-8">
+            <CategorySidebar
+              tasks={sortedTasks ?? []}
+              categoryId={categoryId}
+              onSelect={setCategoryId}
+            />
+            <div className="min-w-0 flex-1">
+              {hasTasks ? (
+                <TaskListByCategory
+                  tasks={tasks}
+                  onEdit={openEdit}
+                  onDelete={setDeleting}
+                  onStatusChange={changeStatus}
+                  onRemind={setReminderTask}
+                  onOpenUpdates={openUpdates}
+                />
+              ) : (
+                <p className="py-16 text-center text-sm text-muted">
+                  {t('tasks.emptyFilter')}
+                </p>
+              )}
+            </div>
+          </div>
         )}
 
-        {!isLoading && !isError && !hasTasks && hasFilter && (
+        {!isLoading && !isError && !hasTasks && hasFilter && viewMode === 'kanban' && (
           <p className="py-16 text-center text-sm text-muted">
             {t('tasks.emptyFilter')}
           </p>

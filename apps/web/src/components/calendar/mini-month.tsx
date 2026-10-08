@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import { cn } from '@aph/ui';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -8,7 +9,7 @@ import {
   localDateKey,
   monthLabel,
   shiftMonth,
-  WEEKDAY_LABELS,
+  weekdayLabels,
 } from '@/lib/calendar/month';
 
 interface MiniMonthProps {
@@ -19,6 +20,7 @@ interface MiniMonthProps {
 
 /** A compact month navigator: jumps the main calendar cursor and follows it when it moves. */
 export function MiniMonth({ selected, onPick }: MiniMonthProps) {
+  const t = useT();
   const [{ year, month }, setView] = useState({
     year: selected.getFullYear(),
     month: selected.getMonth(),
@@ -42,7 +44,7 @@ export function MiniMonth({ selected, onPick }: MiniMonthProps) {
         <div className="flex gap-0.5">
           <button
             type="button"
-            aria-label="Previous month"
+            aria-label={t('a11y.prevMonth')}
             onClick={() => shift(-1)}
             className="rounded-md p-1 text-muted transition-colors hover:bg-elevated hover:text-foreground"
           >
@@ -50,7 +52,7 @@ export function MiniMonth({ selected, onPick }: MiniMonthProps) {
           </button>
           <button
             type="button"
-            aria-label="Next month"
+            aria-label={t('a11y.nextMonth')}
             onClick={() => shift(1)}
             className="rounded-md p-1 text-muted transition-colors hover:bg-elevated hover:text-foreground"
           >
@@ -60,7 +62,7 @@ export function MiniMonth({ selected, onPick }: MiniMonthProps) {
       </div>
 
       <div className="grid grid-cols-7 gap-0.5 text-center">
-        {WEEKDAY_LABELS.map((label) => (
+        {weekdayLabels().map((label) => (
           <span key={label} className="py-1 font-mono text-[0.55rem] uppercase text-muted/70">
             {label.charAt(0)}
           </span>

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AgentToolName } from '@aph/types';
 import { RemindersService } from '../../reminders/reminders.service';
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool.interface';
-import { asBoolean, asString, localIso, toToolError } from './tool-io';
+import { asBoolean, asDateArg, asString, badDate, dateIso, localIso, toToolError } from './tool-io';
 
 @Injectable()
 export class CreateReminderTool implements AgentTool {
@@ -19,7 +19,7 @@ export class CreateReminderTool implements AgentTool {
   async execute(ctx: AgentToolContext, input: Record<string, unknown>): Promise<AgentToolResult> {
     const taskId = asString(input.task_id);
     const eventId = asString(input.event_id);
-    const reminderTime = asString(input.reminder_time);
+    const when = asDateArg(input.reminder_time);
 
     if (!taskId && !eventId) {
       return {
@@ -35,19 +35,20 @@ export class CreateReminderTool implements AgentTool {
         observation: 'Error: provide only one of "task_id" or "event_id", not both.',
       };
     }
-    if (!reminderTime) {
+    if (!when) {
       return {
         ok: false,
         summary: 'Set reminder: missing parameter.',
         observation: 'Error: parameter "reminder_time" is required.',
       };
     }
+    if (!when.ok) return badDate('Set reminder', 'reminder_time', when.error);
 
     try {
       const reminder = await this.reminders.create(ctx.userId, {
         taskId,
         eventId,
-        reminderTime,
+        reminderTime: when.iso,
         message: asString(input.message) ?? null,
         channelInApp: asBoolean(input.channel_in_app),
         channelEmail: asBoolean(input.channel_email),

@@ -4,6 +4,7 @@ import { createTransport, type Transporter } from 'nodemailer';
 import type { DueReminder } from '../reminder-repository.interface';
 import type { ReminderNotifier } from './reminder-notifier.interface';
 import { reminderTargetTitle } from './reminder-target';
+import { emailTexts } from '../../notifications/notification-texts';
 
 /**
  * Email channel: sends via SMTP when `SMTP_HOST` is configured, otherwise logs the message so the
@@ -24,11 +25,8 @@ export class EmailReminderNotifier implements ReminderNotifier {
   async notify(reminder: DueReminder): Promise<void> {
     if (!reminder.channelEmail) return;
     const title = reminderTargetTitle(reminder);
-    const subject = `Reminder: ${title}`;
-    const scheduled = reminder.reminderTime.toISOString();
-    const text = reminder.message
-      ? `${reminder.message}\n\nScheduled for ${scheduled}.`
-      : `This is your reminder, scheduled for ${scheduled}.`;
+    const subject = emailTexts.reminderSubject(title);
+    const text = emailTexts.reminderBody(reminder.message, reminder.reminderTime);
 
     if (!this.transport) {
       this.logger.log(

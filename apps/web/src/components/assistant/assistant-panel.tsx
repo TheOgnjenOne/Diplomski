@@ -1,5 +1,7 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
+
 import { AudioLines, Sparkles, SquarePen, Expand, X } from 'lucide-react';
 import Link from 'next/link';
 import { ChatComposer } from '@/components/chat/chat-composer';
@@ -8,11 +10,7 @@ import type { LiveTurn } from '@/hooks/use-conversation';
 import type { ChatMessage } from '@aph/types';
 import { useAuthStore } from '@/stores/auth.store';
 
-const SUGGESTIONS = [
-  'Schedule a meeting tomorrow from 10 to 11',
-  "What's on my schedule today?",
-  'Create a task: prepare the thesis demo, high priority',
-];
+const SUGGESTION_KEYS = ['chat.exampleEvent', 'chat.exampleSchedule', 'chat.exampleTask'];
 
 interface AssistantPanelProps {
   messages: ChatMessage[];
@@ -32,6 +30,7 @@ export function AssistantPanel(props: AssistantPanelProps) {
   const hasConversation = messages.length > 0 || live !== null;
   const user = useAuthStore((s) => s.user);
   const firstName = user?.fullName?.split(' ')[0] ?? null;
+  const t = useT();
 
   return (
     <div className="flex h-full flex-col">
@@ -40,16 +39,16 @@ export function AssistantPanel(props: AssistantPanelProps) {
           <Sparkles className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">Assistant</p>
+          <p className="truncate text-sm font-semibold">{t('ui.panel.title')}</p>
           <p className="truncate font-mono text-[0.65rem] text-muted">
-            tasks · calendar · reminders
+            {t('ui.panel.subtitle')}
           </p>
         </div>
         <button
           type="button"
           onClick={onNewConversation}
-          title="New conversation"
-          aria-label="New conversation"
+          title={t('chat.newConversation')}
+          aria-label={t('chat.newConversation')}
           className="flex size-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-elevated hover:text-foreground"
         >
           <SquarePen className="size-4" />
@@ -57,8 +56,8 @@ export function AssistantPanel(props: AssistantPanelProps) {
         <button
           type="button"
           onClick={onStartVoice}
-          title="Voice mode"
-          aria-label="Start voice conversation"
+          title={t('ui.panel.voiceMode')}
+          aria-label={t('chat.startVoice')}
           className="flex size-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-elevated hover:text-foreground"
         >
           <AudioLines className="size-4" />
@@ -66,8 +65,8 @@ export function AssistantPanel(props: AssistantPanelProps) {
         <Link
           href="/dashboard/chat"
           onClick={onClose}
-          title="Open full chat"
-          aria-label="Open full chat"
+          title={t('ui.panel.openFull')}
+          aria-label={t('ui.panel.openFull')}
           className="flex size-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-elevated hover:text-foreground"
         >
           <Expand className="size-4" />
@@ -76,7 +75,7 @@ export function AssistantPanel(props: AssistantPanelProps) {
           type="button"
           onClick={onClose}
           title="Close (Esc)"
-          aria-label="Close assistant"
+          aria-label={t('ui.panel.close')}
           className="flex size-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-elevated hover:text-foreground"
         >
           <X className="size-4" />
@@ -94,15 +93,15 @@ export function AssistantPanel(props: AssistantPanelProps) {
             <div>
               {firstName && (
                 <p className="mb-1 font-display text-base font-semibold">
-                  Hi, {firstName}!
+                  {t('ui.panel.hi')}, {firstName}!
                 </p>
               )}
               <p className="max-w-[16rem] text-sm text-muted">
-                How can I help you today? I can create tasks, schedule events and set reminders.
+                {t('ui.panel.intro')}
               </p>
             </div>
             <div className="flex flex-col gap-2">
-              {SUGGESTIONS.map((text) => (
+              {SUGGESTION_KEYS.map((key) => t(key)).map((text) => (
                 <button
                   key={text}
                   type="button"

@@ -62,8 +62,8 @@ export const TaskCard = forwardRef<HTMLElement, TaskCardProps>(function TaskCard
           <button
             type="button"
             onClick={() => onRemind(task)}
-            aria-label="Set reminder"
-            title="Set reminder"
+            aria-label={t('a11y.setReminder')}
+            title={t('a11y.setReminder')}
             className="rounded-lg p-1.5 text-muted transition-colors hover:bg-signal/10 hover:text-signal"
           >
             <Bell className="size-4" />
@@ -131,8 +131,8 @@ export const TaskCard = forwardRef<HTMLElement, TaskCardProps>(function TaskCard
         <button
           type="button"
           onClick={() => onOpenUpdates(task)}
-          aria-label="View updates"
-          title="View updates"
+          aria-label={t('a11y.viewUpdates')}
+          title={t('a11y.viewUpdates')}
           className={cn(
             'flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-signal/10 hover:text-signal',
             task.updatesCount > 0 ? 'text-signal' : 'text-muted',

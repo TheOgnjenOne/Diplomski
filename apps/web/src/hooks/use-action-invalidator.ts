@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { useAiActivityStore } from '@/stores/ai-activity.store';
 import { EVENTS_KEY, INVITATIONS_KEY } from './use-calendar';
+import { EVENT_SENT_INVITATIONS_KEY } from './use-invitations';
 import { CHAT_SESSIONS_KEY } from './use-chat';
 import { CATEGORIES_KEY } from './use-categories';
 import { CONTACTS_KEY } from './use-contacts';
@@ -12,6 +13,7 @@ import { NOTIFICATIONS_KEY } from './use-notifications';
 import { REMINDERS_KEY } from './use-reminders';
 import { TASKS_KEY } from './use-tasks';
 import { taskUpdatesKey } from './use-task-updates';
+import { TASK_INVITATIONS_KEY, TASK_SENT_INVITATIONS_KEY, taskGuestsKey } from './use-task-guests';
 
 /** Which query caches each mutating agent tool touches — read tools map to nothing. */
 const AFFECTED_KEYS: Partial<Record<AgentToolName, readonly (readonly string[])[]>> = {
@@ -31,16 +33,19 @@ const AFFECTED_KEYS: Partial<Record<AgentToolName, readonly (readonly string[])[
   accept_invitation: [INVITATIONS_KEY, EVENTS_KEY],
   decline_invitation: [INVITATIONS_KEY, EVENTS_KEY],
   maybe_invitation: [INVITATIONS_KEY, EVENTS_KEY],
-  invite_to_event: [EVENTS_KEY],
+  invite_to_event: [EVENTS_KEY, EVENT_SENT_INVITATIONS_KEY],
   send_contact_request: [CONTACTS_KEY],
   accept_contact: [CONTACTS_KEY],
   decline_contact: [CONTACTS_KEY],
   delete_contact: [CONTACTS_KEY],
   mark_notification_read: [NOTIFICATIONS_KEY],
   mark_all_notifications_read: [NOTIFICATIONS_KEY],
-  invite_task_guest: [TASKS_KEY],
+  invite_task_guest: [TASKS_KEY, TASK_SENT_INVITATIONS_KEY],
   add_task_note: [TASKS_KEY],
   delete_chat_session: [CHAT_SESSIONS_KEY],
+  accept_task_invitation: [TASK_INVITATIONS_KEY],
+  decline_task_invitation: [TASK_INVITATIONS_KEY],
+  share_calendar: [CONTACTS_KEY],
 };
 
 /**
@@ -61,6 +66,10 @@ export function useActionInvalidator(): (action: AgentAction) => void {
       // entry in AFFECTED_KEYS — refresh the open task's updates thread explicitly.
       if (action.tool === 'add_task_note' && action.entityId) {
         void client.invalidateQueries({ queryKey: taskUpdatesKey(action.entityId) });
+      }
+      // Guest list for a task lives under a per-task key that needs the entity id too.
+      if (action.tool === 'invite_task_guest' && action.entityId) {
+        void client.invalidateQueries({ queryKey: taskGuestsKey(action.entityId) });
       }
       if (action.entityKind && action.entityId) mark(action.entityKind, action.entityId);
     },

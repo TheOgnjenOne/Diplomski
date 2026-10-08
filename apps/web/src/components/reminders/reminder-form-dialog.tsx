@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useUiIntent } from '@/hooks/use-ui-intent';
+import { useFormDialogGuard } from '@/hooks/use-form-dialog-guard';
 import { useCreateReminder, useUpdateReminder } from '@/hooks/use-reminders';
 import { useCalendarEvents } from '@/hooks/use-calendar';
 import { useTasks } from '@/hooks/use-tasks';
@@ -28,6 +29,8 @@ const SEGMENT_ACTIVE = 'bg-signal text-background shadow-sm';
 const SEGMENT_IDLE = 'text-muted hover:text-foreground';
 
 export function ReminderFormDialog({ open, reminder, onClose, prefill }: ReminderFormDialogProps) {
+  // Keep the layout from routing this dialog away mid-fill (e.g. a contacts lookup).
+  useFormDialogGuard(open);
   const isEdit = Boolean(reminder);
   const [serverError, setServerError] = useState<string | null>(null);
   const [taskFlash, setTaskFlash] = useState(0);
@@ -188,6 +191,7 @@ export function ReminderFormDialog({ open, reminder, onClose, prefill }: Reminde
                 options={taskOptions}
                 placeholder={t('reminders.form.searchTasks')}
                 searchPlaceholder={t('reminders.form.filterTasks')}
+                emptyLabel={t('search.noResults')}
                 invalid={Boolean(errors.taskId)}
                 flashSignal={taskFlash}
               />
@@ -204,6 +208,7 @@ export function ReminderFormDialog({ open, reminder, onClose, prefill }: Reminde
                 options={eventOptions}
                 placeholder={t('reminders.form.searchEvents')}
                 searchPlaceholder={t('reminders.form.filterEvents')}
+                emptyLabel={t('search.noResults')}
                 invalid={Boolean(errors.eventId)}
                 flashSignal={eventFlash}
               />

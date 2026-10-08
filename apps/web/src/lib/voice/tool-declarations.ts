@@ -183,6 +183,11 @@ export const VOICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     parameters: obj({ view: str('"kanban" or "list".') }, ['view']),
   },
   {
+    name: 'ui_sort_tasks',
+    description: 'Sorts the tasks list by due date.',
+    parameters: obj({ order: str('"asc" (oldest first), "desc" (newest first), or "none" to clear.') }, ['order']),
+  },
+  {
     name: 'ui_open_reminder',
     description: 'Navigates to the reminders page and opens a reminder for editing.',
     parameters: obj({ reminder_id: str('Id of the reminder to open.') }, ['reminder_id']),
@@ -273,13 +278,19 @@ export const VOICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   },
   {
     name: 'search_contacts',
-    description: 'Searches for users by name or email. Also populates the contacts search box in the UI.',
+    description: 'Looks up users by name or email and returns the matches. Read-only — it does NOT navigate, so it is safe to call while a form is open.',
     parameters: obj({ query: str('Search term — at least 2 characters.') }, ['query']),
   },
   {
     name: 'ui_search_contacts',
     description: 'Navigates to the contacts page and types a query into the search box.',
     parameters: obj({ query: str('Search text to type into the contacts search box.') }, ['query']),
+  },
+  {
+    name: 'ui_compare_calendar',
+    description:
+      'Opens the "Compare calendars" panel under the calendar grid and selects a contact in it, showing their upcoming events next to the events of the current user. Only works for accepted contacts who share their calendar. Call ui_navigate(calendar) first.',
+    parameters: obj({ email: str('Email of the contact to compare calendars with.') }, ['email']),
   },
   // Contact management
   {
@@ -366,10 +377,23 @@ export const VOICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description: 'Fills a field in the currently open form (task, event, or reminder). Call once per field.',
     parameters: obj(
       {
-        field: str('Task fields: title, description, status (pending|in_progress|done), priority (low|medium|high), dueDate (ISO), categoryId, showOnCalendar ("true"/"false"), isPrivate ("true"/"false"). Event fields: title, startTime (ISO), endTime (ISO), location, description, isAllDay ("true"/"false"), recurrencePreset (none|daily|weekly|weekdays|monthly), recurrenceUntil (ISO date), isPrivate ("true"/"false"), reminder_enabled ("true"/"false"), reminder_offset (minutes), reminder_channel_in_app ("true"/"false"), reminder_channel_email ("true"/"false"). Reminder fields: reminderTime (ISO), message.'),
+        field: str('Task fields: title, description, status (pending|in_progress|done), priority (low|medium|high), dueDate (ISO), categoryId, showOnCalendar ("true"/"false"), isPrivate ("true"/"false"), guests (comma-separated emails — new tasks only, applied on create). Event fields: title, startTime (ISO), endTime (ISO), location, description, isAllDay ("true"/"false"), recurrencePreset (none|daily|weekly|weekdays|monthly), recurrenceUntil (ISO date), isPrivate ("true"/"false"), reminder_enabled ("true"/"false"), reminder_offset (minutes), reminder_channel_in_app ("true"/"false"), reminder_channel_email ("true"/"false"), guests (comma-separated emails — new events only, applied on create). Reminder fields: reminderTime (ISO), message.'),
         value: str('Value to set.'),
       },
       ['field', 'value'],
+    ),
+  },
+  {
+    name: 'ui_fill_fields',
+    description: 'Fills several fields in the currently open form at once — prefer this over repeated ui_fill_field calls when you already know multiple values.',
+    parameters: obj(
+      {
+        fields: {
+          type: Type.OBJECT,
+          description: 'Map of field name to value, same field names as ui_fill_field.',
+        },
+      },
+      ['fields'],
     ),
   },
   {
@@ -429,27 +453,37 @@ export const VOICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   // Availability
   {
     name: 'get_availability',
-    description: "Gets another user's free/busy blocks for a day OR a date range (up to 14 days).",
+    description: "Gets another user's free/busy blocks for a day OR a date range (up to 62 days, one call). Pass end_date whenever the user asks about anything longer than a single day — a week, a month, 'the next 10 days'.",
     parameters: obj(
       {
         email: str("The person's email address."),
         date: str('Start day, YYYY-MM-DD; defaults to today.'),
-        end_date: str('Optional end day, YYYY-MM-DD — scans date..end_date inclusive.'),
+        end_date: str("Optional end day, YYYY-MM-DD — scans date..end_date inclusive. REQUIRED whenever the question covers more than one day ('this week' → the coming Sunday, 'this month' → the last day of the month)."),
       },
       ['email'],
     ),
   },
   {
     name: 'ui_show_availability',
-    description: "Visually shows a contact's availability on the calendar (busy-block overlay). Chain after ui_navigate(calendar).",
+    description: "Visually shows a contact's availability on the calendar (busy-block overlay), switching to day, week or month view to fit the range. Chain after ui_navigate(calendar).",
     parameters: obj(
       {
         email: str("The contact's email address."),
-        date: str('Day to show, YYYY-MM-DD.'),
-        end_date: str('Optional end day, YYYY-MM-DD.'),
+        date: str('First day to show, YYYY-MM-DD.'),
+        end_date: str('Last day of the range, YYYY-MM-DD — pass it whenever the user asked about more than one day, so the whole week or month is shown instead of a single day.'),
       },
       ['email', 'date'],
     ),
+  },
+  {
+    name: 'list_contact_events',
+    description: "Lists a connected contact's public calendar events with full details (title, time, location). Combine with create_calendar_event to copy one of their events onto the user's own calendar.",
+    parameters: obj({ email: str("The contact's email address.") }, ['email']),
+  },
+  {
+    name: 'search_all',
+    description: "Full-text search across the user's tasks, events, and reminders at once by keyword — same as the app's Cmd+K search. Use when you don't know which kind of item the user means.",
+    parameters: obj({ query: str('Search keyword(s).') }, ['query']),
   },
   // Calendar navigation and zoom
   {
@@ -501,6 +535,31 @@ export const VOICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     description: 'Changes the voice session background effect shown while voice is active.',
     parameters: obj({ mode: str('"aura" for subtle glow, "full" for full-page wave animation.') }, ['mode']),
   },
+  {
+    name: 'ui_set_voice_keepalive',
+    description: 'Turns voice-session keepalive on/off — when on, activity resets the 60s idle timer instead of disconnecting.',
+    parameters: obj({ enabled: { type: Type.BOOLEAN, description: 'true to enable, false to disable.' } }, ['enabled']),
+  },
+  {
+    name: 'ui_set_morning_briefing',
+    description: 'Turns the morning briefing stats overlay on/off (shown on first app open each day).',
+    parameters: obj({ enabled: { type: Type.BOOLEAN, description: 'true to enable, false to disable.' } }, ['enabled']),
+  },
+  {
+    name: 'ui_set_briefing_auto_voice',
+    description: 'Turns "auto-start voice after briefing" on/off — only matters while morning briefing is enabled.',
+    parameters: obj({ enabled: { type: Type.BOOLEAN, description: 'true to enable, false to disable.' } }, ['enabled']),
+  },
+  {
+    name: 'ui_set_wake_word_enabled',
+    description: 'Turns the hands-free wake-word listener on/off (Chrome only).',
+    parameters: obj({ enabled: { type: Type.BOOLEAN, description: 'true to enable, false to disable.' } }, ['enabled']),
+  },
+  {
+    name: 'ui_set_wake_word',
+    description: 'Sets the hands-free wake-word keyword.',
+    parameters: obj({ word: str('The wake-word phrase.') }, ['word']),
+  },
   // Appearance
   {
     name: 'ui_set_theme',
@@ -524,6 +583,17 @@ export const VOICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     name: 'ui_open_task_updates',
     description: 'Opens the edit form for a task and switches directly to the Updates tab so the user can see or add task comments/progress notes.',
     parameters: obj({ task_id: str('Id of the task (from list_tasks).') }, ['task_id']),
+  },
+  {
+    name: 'add_task_note',
+    description: 'Appends a note/comment to a task\'s update thread. Never changes the task description. Use for "add a note", "post an update", "add a comment" on a task.',
+    parameters: obj(
+      {
+        task_id: str('Id of the task (from list_tasks).'),
+        content: str('The note text.'),
+      },
+      ['task_id', 'content'],
+    ),
   },
   // Session control
   {
@@ -584,6 +654,21 @@ export const VOICE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     name: 'list_sent_invitations',
     description: 'Lists task-collaborator invitations the user has SENT (who they invited and whether each accepted).',
     parameters: obj({}),
+  },
+  {
+    name: 'list_task_invitations',
+    description: 'Lists task-collaboration invitations the user has RECEIVED — separate from list_invitations, which is calendar events only.',
+    parameters: obj({}),
+  },
+  {
+    name: 'accept_task_invitation',
+    description: 'Accepts a received task-collaboration invitation. Use list_task_invitations to find the invitation_id first.',
+    parameters: obj({ invitation_id: str('Id of the invitation.') }, ['invitation_id']),
+  },
+  {
+    name: 'decline_task_invitation',
+    description: 'Declines a received task-collaboration invitation. Use list_task_invitations to find the invitation_id first.',
+    parameters: obj({ invitation_id: str('Id of the invitation.') }, ['invitation_id']),
   },
   {
     name: 'delete_chat_session',

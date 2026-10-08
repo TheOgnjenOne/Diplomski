@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import type { AgentAction } from '@aph/types';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Sparkles, X } from 'lucide-react';
@@ -18,8 +19,13 @@ import { AssistantPanel } from './assistant-panel';
  * conversation panel (Ctrl/⌘+K). It shares the chat sessions API, so a conversation started
  * here continues seamlessly on the full chat page. Hidden on /dashboard/chat itself.
  * Voice mode is owned by the always-mounted VoiceController; the panel only requests a start.
+ *
+ * Panel and button sit above dialogs (z-50): the agent fills forms while the user keeps talking,
+ * so the conversation must stay readable and clickable over the dialog backdrop, which would
+ * otherwise blur the panel and close the form on the first click into it.
  */
 export function AssistantDock() {
+  const t = useT();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -91,9 +97,9 @@ export function AssistantDock() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.97 }}
             transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed bottom-24 right-4 z-40 flex h-[34rem] max-h-[calc(100dvh-8rem)] w-[26rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border bg-surface/95 shadow-2xl shadow-black/40 backdrop-blur-xl sm:right-6"
+            className="fixed bottom-24 right-4 z-[60] flex h-[34rem] max-h-[calc(100dvh-8rem)] w-[26rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border bg-surface/95 shadow-2xl shadow-black/40 backdrop-blur-xl sm:right-6"
             role="dialog"
-            aria-label="AI assistant"
+            aria-label={t('chat.subtitle')}
           >
             <AssistantPanel
               messages={messages}
@@ -116,9 +122,9 @@ export function AssistantDock() {
         animate={{ opacity: 1, scale: 1 }}
         whileHover={{ scale: 1.06 }}
         whileTap={{ scale: 0.94 }}
-        title={open ? 'Close assistant (Esc)' : 'Ask the assistant (Ctrl+K)'}
-        aria-label={open ? 'Close assistant' : 'Open assistant'}
-        className="fixed bottom-6 right-4 z-40 flex size-14 items-center justify-center rounded-full bg-signal text-background shadow-lg shadow-signal/25 sm:right-6"
+        title={open ? `${t('a11y.closeAssistant')} (Esc)` : `${t('a11y.openAssistant')} (Ctrl+K)`}
+        aria-label={open ? t('a11y.closeAssistant') : t('a11y.openAssistant')}
+        className="fixed bottom-6 right-4 z-[60] flex size-14 items-center justify-center rounded-full bg-signal text-background shadow-lg shadow-signal/25 sm:right-6"
       >
         {open ? <X className="size-6" /> : <Sparkles className="size-6" />}
         {!open && (

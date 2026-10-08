@@ -10,8 +10,10 @@ import {
 import {
   CannotAddSelfException,
   ContactAlreadyExistsException,
+  ContactNotAcceptedException,
   ContactNotFoundException,
 } from './exceptions/contact.exceptions';
+import { notificationTexts } from '../notifications/notification-texts';
 
 @Injectable()
 export class ContactsService {
@@ -62,7 +64,7 @@ export class ContactsService {
     const requester = await this.users.getById(requesterId);
     void this.notifications
       .create(addressee.id, {
-        title: `${requester.fullName ?? requester.email} sent you a friend request`,
+        title: notificationTexts.contactRequest(requester.fullName ?? requester.email),
         body: null,
         kind: 'event_invite',
         entityId: contact.id,
@@ -87,6 +89,8 @@ export class ContactsService {
       }
       updated = await this.contacts.updateStatus(id, dto.status);
     } else if (dto.sharedCalendar !== undefined) {
+      // Sharing is a decision between two accepted contacts; a pending request must not carry it in.
+      if (contact.status !== 'accepted') throw new ContactNotAcceptedException();
       updated = await this.contacts.updateSharing(id, dto.sharedCalendar);
     }
     return this.toDto(updated, userId);

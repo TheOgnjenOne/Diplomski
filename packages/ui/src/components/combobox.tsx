@@ -29,6 +29,8 @@ export interface ComboboxProps {
    * (useful after the AI silently sets a value via ui_fill_field).
    */
   flashSignal?: number;
+  /** Message shown when the query matches nothing — pass a translated string. */
+  emptyLabel?: string;
   'aria-label'?: string;
 }
 
@@ -47,6 +49,7 @@ export function Combobox({
   invalid = false,
   disabled = false,
   flashSignal,
+  emptyLabel = 'No results',
   ...aria
 }: ComboboxProps) {
   const [open, setOpen] = useState(false);
@@ -173,66 +176,80 @@ export function Combobox({
         <ChevronDown className={cn('size-4 shrink-0 text-muted transition-transform', open && 'rotate-180')} />
       </button>
 
-      <AnimatePresence>
-        {open && dropdownStyle && typeof document !== 'undefined' && createPortal(
-          <motion.div
-            ref={dropdownRef}
-            id={listId}
-            initial={{ opacity: 0, y: -4, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.98 }}
-            transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-            style={dropdownStyle}
-            className="rounded-xl border border-border bg-elevated shadow-2xl"
-          >
-            <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-              <Search className="size-3.5 shrink-0 text-muted" />
-              <input
-                ref={searchRef}
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={onSearchKey}
-                placeholder={searchPlaceholder}
-                className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted focus:outline-none"
-              />
-            </div>
+      {/*
+        The portal MUST wrap AnimatePresence, not the other way round: AnimatePresence filters its
+        children through React.isValidElement, which is false for a portal object — a portal nested
+        inside it is silently dropped, so the dropdown never rendered at all.
+      */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {open && dropdownStyle && (
+              <motion.div
+                key="combobox-dropdown"
+                ref={dropdownRef}
+                id={listId}
+                initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                style={dropdownStyle}
+                className="rounded-xl border border-border bg-elevated shadow-2xl"
+              >
+                <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+                  <Search className="size-3.5 shrink-0 text-muted" />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={onSearchKey}
+                    placeholder={searchPlaceholder}
+                    className="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted focus:outline-none"
+                  />
+                </div>
 
-            <ul role="listbox" className="panel-scroll max-h-56 overflow-auto p-1">
-              {filtered.length === 0 ? (
-                <li className="px-3 py-2 text-sm text-muted">No results</li>
-              ) : (
-                filtered.map((opt, i) => {
-                  const isSelected = opt.value === value;
-                  return (
-                    <li key={opt.value} role="option" aria-selected={isSelected}>
-                      <button
-                        type="button"
-                        onClick={() => commit(opt)}
-                        onMouseEnter={() => setActive(i)}
-                        className={cn(
-                          'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors',
-                          i === active ? 'bg-surface text-foreground' : 'text-foreground/80',
-                        )}
-                      >
-                        {opt.dotColor && (
-                          <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: opt.dotColor }} />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate">{opt.label}</div>
-                          {opt.hint && <div className="truncate font-mono text-xs text-muted">{opt.hint}</div>}
-                        </div>
-                        {isSelected && <Check className="size-4 shrink-0 text-signal" />}
-                      </button>
-                    </li>
-                  );
-                })
-              )}
-            </ul>
-          </motion.div>,
+                <ul role="listbox" className="panel-scroll max-h-56 overflow-auto p-1">
+                  {filtered.length === 0 ? (
+                    <li className="px-3 py-2 text-sm text-muted">{emptyLabel}</li>
+                  ) : (
+                    filtered.map((opt, i) => {
+                      const isSelected = opt.value === value;
+                      return (
+                        <li key={opt.value} role="option" aria-selected={isSelected}>
+                          <button
+                            type="button"
+                            onClick={() => commit(opt)}
+                            onMouseEnter={() => setActive(i)}
+                            className={cn(
+                              'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors',
+                              i === active ? 'bg-surface text-foreground' : 'text-foreground/80',
+                            )}
+                          >
+                            {opt.dotColor && (
+                              <span
+                                className="size-2.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: opt.dotColor }}
+                              />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate">{opt.label}</div>
+                              {opt.hint && (
+                                <div className="truncate font-mono text-xs text-muted">{opt.hint}</div>
+                              )}
+                            </div>
+                            {isSelected && <Check className="size-4 shrink-0 text-signal" />}
+                          </button>
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
+              </motion.div>
+            )}
+          </AnimatePresence>,
           document.body,
         )}
-      </AnimatePresence>
     </div>
   );
 }

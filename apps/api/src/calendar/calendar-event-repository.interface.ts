@@ -17,7 +17,12 @@ export interface CalendarEventRepository {
   /** Returns public (non-private) events owned by any user — for contact-events panel. */
   findPublicByUser(userId: string): Promise<CalendarEvent[]>;
   /** Timed events (owned or accepted-as-guest) for a user overlapping [start, end) — free-busy source. */
-  findBusyInRange(userId: string, start: Date, end: Date): Promise<BusyBlock[]>;
+  /**
+   * Timed events the user is booked on that could touch [start, end): non-recurring ones that
+   * overlap it, plus every recurring master whose series can still reach into it. Recurring
+   * masters are returned unexpanded — the service expands them and keeps what really overlaps.
+   */
+  findBookedInRange(userId: string, start: Date, end: Date): Promise<CalendarEvent[]>;
   findByIdOwnedByUser(id: string, userId: string): Promise<CalendarEvent | null>;
   findByIdViewableByUser(id: string, userId: string): Promise<CalendarEvent | null>;
   countByUser(userId: string): Promise<number>;

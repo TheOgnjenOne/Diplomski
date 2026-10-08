@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import type { CalendarItem } from '@/lib/calendar/item';
 import { columnGeometry } from '@/lib/calendar/layout';
 import { busyConflictingItem, busyConflictsWithMine } from '@/lib/calendar/overlap';
+import { useT } from '@/lib/i18n';
 
 interface TimeGridBusyOverlayProps {
   busy: BusyInterval[];
@@ -21,6 +22,8 @@ interface TimeGridBusyOverlayProps {
 interface Popup {
   conflictItem: CalendarItem;
   personLabel: string;
+  /** What the other person has then — their event title, or the "private" placeholder. */
+  busyLabel: string;
   x: number;
   y: number;
 }
@@ -32,6 +35,9 @@ interface Popup {
  */
 export function TimeGridBusyOverlay({ busy, myItems, day, personLabel, onSelectItem }: TimeGridBusyOverlayProps) {
   const [popup, setPopup] = useState<Popup | null>(null);
+  const t = useT();
+  // Public events come back with their title; private ones are deliberately anonymous.
+  const blockLabel = (block: BusyInterval): string => block.title ?? t('calendar.freeBusy.privateBlock');
 
   return (
     <>
@@ -47,13 +53,24 @@ export function TimeGridBusyOverlay({ busy, myItems, day, personLabel, onSelectI
           return (
             <div
               key={`${block.startTime}-${i}`}
-              title={`${personLabel} is busy${conflict ? ' — conflicts with your schedule (click to act)' : ''}`}
+              title={
+                t('calendar.freeBusy.busyWith')
+                  .replace('{name}', personLabel)
+                  .replace('{title}', blockLabel(block)) +
+                (conflict ? ` — ${t('calendar.freeBusy.conflict')}` : '')
+              }
               style={{ top: `${top}%`, height: `${height}%` }}
               onClick={
                 conflict
                   ? (e) => {
                       e.stopPropagation();
-                      setPopup({ conflictItem, personLabel, x: e.clientX, y: e.clientY });
+                      setPopup({
+                        conflictItem,
+                        personLabel,
+                        busyLabel: blockLabel(block),
+                        x: e.clientX,
+                        y: e.clientY,
+                      });
                     }
                   : undefined
               }
@@ -67,6 +84,19 @@ export function TimeGridBusyOverlay({ busy, myItems, day, personLabel, onSelectI
               {conflict && (
                 <span className="absolute right-1 top-1 text-danger">
                   <AlertTriangle className="size-3.5" />
+                </span>
+              )}
+              {/* "Busy" alone tells the user nothing — name the block whenever it is tall enough. */}
+              {height > 4 && (
+                <span
+                  className={cn(
+                    'pointer-events-none absolute inset-x-1 top-0.5 truncate text-[0.6rem] font-medium leading-tight',
+                    conflict ? 'text-danger' : 'text-foreground/70',
+                    block.title ? '' : 'italic',
+                    conflict ? 'pr-4' : '',
+                  )}
+                >
+                  {blockLabel(block)}
                 </span>
               )}
             </div>
@@ -88,7 +118,7 @@ export function TimeGridBusyOverlay({ busy, myItems, day, personLabel, onSelectI
               }}
             >
               <div className="flex items-center justify-between border-b border-border px-3 py-2">
-                <p className="text-xs font-medium text-muted">Scheduling conflict</p>
+                <p className="text-xs font-medium text-muted">{t('ui.conflict')}</p>
                 <button
                   type="button"
                   onClick={() => setPopup(null)}
@@ -116,7 +146,10 @@ export function TimeGridBusyOverlay({ busy, myItems, day, personLabel, onSelectI
 
                 <div className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted">
                   <UserX className="size-3.5 shrink-0" />
-                  <span className="truncate">{popup.personLabel} is busy here</span>
+                  <span className="truncate">
+                    {popup.personLabel} is busy here
+                    {popup.busyLabel ? `: ${popup.busyLabel}` : ''}
+                  </span>
                 </div>
               </div>
             </div>

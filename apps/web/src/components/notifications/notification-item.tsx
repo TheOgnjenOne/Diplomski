@@ -33,9 +33,16 @@ export function NotificationItem({ notification, onRead, showReadButton }: Notif
 
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
-          <p className={cn('text-sm leading-snug', isUnread ? 'font-medium text-foreground' : 'text-foreground/70')}>
-            {notification.title}
-          </p>
+          <div className="min-w-0">
+            {/* The kind used to be baked into the stored title, in English. It is a label now, so
+                it follows the interface language and stays out of the text itself. */}
+            <p className="font-mono text-[0.65rem] uppercase tracking-wider text-muted/70">
+              {t(`notifications.kinds.${notification.kind}`)}
+            </p>
+            <p className={cn('text-sm leading-snug', isUnread ? 'font-medium text-foreground' : 'text-foreground/70')}>
+              {notification.title}
+            </p>
+          </div>
           <div className="flex shrink-0 items-center gap-1">
             {isUnread && !showReadButton && <span className="mt-1.5 size-2 rounded-full bg-signal" />}
             {isUnread && showReadButton && (

@@ -1,5 +1,7 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
+
 import { AnimatePresence, motion } from 'framer-motion';
 import { Focus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -22,6 +24,7 @@ const RADIUS = 90;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 function FocusTimerOverlay() {
+  const t = useT();
   const { taskName, durationMinutes, startedAt, deactivate } = useFocusStore();
   const totalSeconds = durationMinutes * 60;
   const [remaining, setRemaining] = useState(totalSeconds);
@@ -61,7 +64,7 @@ function FocusTimerOverlay() {
       <button
         type="button"
         onClick={deactivate}
-        aria-label="Exit focus mode"
+        aria-label={t('ui.focus.exit')}
         className="absolute right-6 top-6 flex size-9 items-center justify-center rounded-xl border border-border bg-elevated text-muted transition-colors hover:border-signal/40 hover:text-foreground"
       >
         <X className="size-4" />
@@ -70,7 +73,7 @@ function FocusTimerOverlay() {
       {/* Label */}
       <div className="mb-10 flex items-center gap-2 text-signal">
         <Focus className="size-5" />
-        <span className="font-mono text-sm uppercase tracking-[0.25em]">Focus Mode</span>
+        <span className="font-mono text-sm uppercase tracking-[0.25em]">{t('ui.focus.title')}</span>
       </div>
 
       {/* Task name */}

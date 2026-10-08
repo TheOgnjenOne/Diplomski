@@ -52,3 +52,17 @@ export function useT(): (key: TranslationKey) => string {
 export function useLocaleTag(): string {
   return LOCALE_TAG[useLocale()];
 }
+
+/**
+ * Locale tag for plain (non-React) formatting helpers, read straight from the store.
+ * Date and time helpers live outside components, so they cannot use the hook. Components that
+ * render their output already subscribe to the locale through `useT`/`useLocale`, so a switch
+ * still repaints them.
+ */
+export function activeLocaleTag(): string {
+  try {
+    return LOCALE_TAG[useLocaleStore.getState().locale];
+  } catch {
+    return LOCALE_TAG.en;
+  }
+}

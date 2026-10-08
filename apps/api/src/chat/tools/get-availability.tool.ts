@@ -1,20 +1,24 @@
 import { Injectable } from '@nestjs/common';
-import type { AgentToolName } from '@aph/types';
+import type { AgentToolName, BusyInterval } from '@aph/types';
 import { CalendarEventsService } from '../../calendar/calendar-events.service';
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool.interface';
 import { asString, localDayLabel, missingParam, toToolError } from './tool-io';
 
-/** Cap the multi-day scan so a huge range can't fan out into hundreds of free/busy lookups. */
-const MAX_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Matches the service's own cap — two months, enough for "the whole month". */
+const MAX_DAYS = 62;
 
 @Injectable()
 export class GetAvailabilityTool implements AgentTool {
   readonly name: AgentToolName = 'get_availability';
   readonly description =
-    'Gets a contact\'s free/busy status for one day OR a date range. Returns busy blocks (times only, no titles). ' +
-    'The contact must be a registered user — use their email.';
+    "Gets a contact's free/busy status for one day OR a date range (a week, a month). Each busy " +
+    'block comes back with its time AND the event title when that event is public ("private" when ' +
+    'the contact marked it private). The contact must be a registered user — use their email. ' +
+    'When the user asks about anything longer than a single day, ALWAYS pass end_date.';
   readonly parameters =
-    'email (required), date (YYYY-MM-DD; if omitted, today), end_date (YYYY-MM-DD, optional — scans date..end_date inclusive, up to 14 days)';
+    'email (required), date (YYYY-MM-DD; if omitted, today), end_date (YYYY-MM-DD, optional — scans date..end_date inclusive, up to 62 days)';
 
   constructor(private readonly events: CalendarEventsService) {}
 
@@ -25,21 +29,23 @@ export class GetAvailabilityTool implements AgentTool {
     try {
       const start = this.startOfDay(asString(input.date));
       const endInput = asString(input.end_date);
-      const end = endInput ? this.startOfDay(endInput) : start;
-      const days = this.dayRange(start, end);
+      const requestedEnd = endInput ? this.startOfDay(endInput) : start;
+      const end = requestedEnd >= start ? requestedEnd : start;
+      const days = Math.min(Math.floor((end.getTime() - start.getTime()) / DAY_MS) + 1, MAX_DAYS);
+      const lastDay = new Date(start.getTime() + (days - 1) * DAY_MS);
 
-      const perDay = await Promise.all(
-        days.map(async (day) => {
-          const result = await this.events.freeBusy(email, day.toISOString());
-          return { day, fullName: result.fullName, busy: result.busy };
-        }),
+      // One scan for the whole window — the old per-day fan-out is why long ranges were avoided.
+      const result = await this.events.freeBusy(
+        ctx.userId,
+        email,
+        start.toISOString(),
+        lastDay.toISOString(),
       );
-      const name = perDay.find((d) => d.fullName)?.fullName ?? email;
+      const name = result.fullName ?? email;
 
-      if (days.length === 1) {
-        const only = perDay[0];
-        const label = localDayLabel(only.day);
-        if (only.busy.length === 0) {
+      if (days === 1) {
+        const label = localDayLabel(start);
+        if (result.busy.length === 0) {
           return {
             ok: true,
             summary: `${name} is free on ${label}.`,
@@ -48,44 +54,56 @@ export class GetAvailabilityTool implements AgentTool {
         }
         return {
           ok: true,
-          summary: `${name}: ${only.busy.length} busy block(s) on ${label}.`,
-          observation: `Availability for ${name} (${email}) on ${label}:\nBusy blocks (${only.busy.length}):\n${this.blockLines(only.busy)}`,
+          summary: `${name}: ${result.busy.length} busy block(s) on ${label}.`,
+          observation: `Availability for ${name} (${email}) on ${label}:\nBusy blocks (${result.busy.length}):\n${this.blockLines(result.busy)}`,
         };
       }
 
-      const totalBusy = perDay.reduce((sum, d) => sum + d.busy.length, 0);
-      const perDayText = perDay
-        .map((d) =>
-          d.busy.length === 0
-            ? `${localDayLabel(d.day)}: free`
-            : `${localDayLabel(d.day)}:\n${this.blockLines(d.busy)}`,
+      const perDayText = this.groupByDay(result.busy, start, days)
+        .map(({ day, busy }) =>
+          busy.length === 0 ? `${localDayLabel(day)}: free` : `${localDayLabel(day)}:\n${this.blockLines(busy)}`,
         )
         .join('\n');
       return {
         ok: true,
-        summary: `${name}: ${totalBusy} busy block(s) over ${days.length} days.`,
+        summary: `${name}: ${result.busy.length} busy block(s) over ${days} days.`,
         observation:
-          `Availability for ${name} (${email}) from ${localDayLabel(start)} to ${localDayLabel(end)}:\n${perDayText}`,
+          `Availability for ${name} (${email}) from ${localDayLabel(start)} to ${localDayLabel(lastDay)}:\n${perDayText}`,
       };
     } catch (error) {
       return toToolError('Get availability', error);
     }
   }
 
-  private blockLines(busy: { startTime: string | Date; endTime: string | Date }[]): string {
-    const fmt = (t: string | Date): string =>
-      new Date(t).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
-    return busy.map((b) => `  ${fmt(b.startTime)}–${fmt(b.endTime)}`).join('\n');
+  /** Split one range of busy blocks back into per-day buckets for a readable answer. */
+  private groupByDay(
+    busy: BusyInterval[],
+    start: Date,
+    days: number,
+  ): { day: Date; busy: BusyInterval[] }[] {
+    const buckets: { day: Date; busy: BusyInterval[] }[] = [];
+    for (let i = 0; i < days; i += 1) {
+      const day = new Date(start.getTime() + i * DAY_MS);
+      const next = new Date(day.getTime() + DAY_MS);
+      buckets.push({
+        day,
+        busy: busy.filter((b) => new Date(b.startTime) < next && new Date(b.endTime) > day),
+      });
+    }
+    return buckets;
   }
 
-  private dayRange(start: Date, end: Date): Date[] {
-    const from = start.getTime() <= end.getTime() ? start : end;
-    const to = start.getTime() <= end.getTime() ? end : start;
-    const days: Date[] = [];
-    for (let d = new Date(from); d <= to && days.length < MAX_DAYS; d.setDate(d.getDate() + 1)) {
-      days.push(new Date(d));
-    }
-    return days;
+  /**
+   * One line per block, WITH what the block is. Reporting a bare time range made the assistant
+   * answer "he is busy" and nothing else, which is useless when the user is trying to pick a slot.
+   * A private event has no title to show, so it is labelled as such rather than left blank.
+   */
+  private blockLines(busy: BusyInterval[]): string {
+    const fmt = (t: string): string =>
+      new Date(t).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+    return busy
+      .map((b) => `  ${fmt(b.startTime)}–${fmt(b.endTime)} — ${b.title ?? '(private — title not shared)'}`)
+      .join('\n');
   }
 
   private startOfDay(date: string | undefined): Date {

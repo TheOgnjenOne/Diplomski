@@ -11,3 +11,7 @@ export class ContactAlreadyExistsException extends ConflictException {
 export class CannotAddSelfException extends BadRequestException {
   constructor() { super('You cannot add yourself as a contact.'); }
 }
+
+export class ContactNotAcceptedException extends BadRequestException {
+  constructor() { super('Calendar sharing can only be changed for an accepted contact.'); }
+}

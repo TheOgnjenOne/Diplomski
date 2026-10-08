@@ -5,12 +5,8 @@ import { motion } from 'framer-motion';
 import { CalendarClock, ListChecks, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-
-const HIGHLIGHTS = [
-  { icon: ListChecks, label: 'Tasks', note: 'Priorities and due dates at your fingertips' },
-  { icon: CalendarClock, label: 'Calendar', note: 'Events, guests, and reminders' },
-  { icon: Sparkles, label: 'AI agent', note: 'Plan your day through chat' },
-];
+import { LanguageSwitcher } from '@/components/locale/language-switcher';
+import { useT } from '@/lib/i18n';
 
 interface AuthShellProps {
   eyebrow: string;
@@ -25,6 +21,11 @@ export function AuthShell({ eyebrow, title, subtitle, children, footer }: AuthSh
     <main className="grid min-h-dvh lg:grid-cols-[1.05fr_1fr]">
       <BrandPanel />
       <section className="relative flex items-center justify-center px-6 py-12">
+        {/* Locale is persisted per browser and defaults to English, so the switch has to be
+            reachable before sign-in — otherwise a Serbian user never sees Serbian. */}
+        <div className="absolute right-6 top-6">
+          <LanguageSwitcher />
+        </div>
         <motion.div
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
@@ -46,6 +47,13 @@ export function AuthShell({ eyebrow, title, subtitle, children, footer }: AuthSh
 }
 
 function BrandPanel() {
+  const t = useT();
+  const highlights = [
+    { icon: ListChecks, label: t('auth.brandTasks'), note: t('auth.brandTasksNote') },
+    { icon: CalendarClock, label: t('auth.brandCalendar'), note: t('auth.brandCalendarNote') },
+    { icon: Sparkles, label: t('auth.brandAgent'), note: t('auth.brandAgentNote') },
+  ];
+
   return (
     <aside className="relative hidden overflow-hidden border-r border-border bg-surface/40 lg:block">
       <div className="absolute inset-0 bg-grid" />
@@ -57,16 +65,15 @@ function BrandPanel() {
         <Logo />
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.3em] text-signal">
-            May 2026 · Thesis
+            {t('auth.brandKicker')}
           </p>
           <h2 className="mt-4 max-w-md text-balance font-display text-5xl font-semibold leading-[1.05]">
-            Your day, <span className="text-signal">orchestrated</span>.
+            {t('auth.brandHeadlineLead')}{' '}
+            <span className="text-signal">{t('auth.brandHeadlineAccent')}</span>.
           </h2>
-          <p className="mt-4 max-w-sm text-sm text-muted">
-            One place for tasks, calendar, and an AI assistant that understands natural language.
-          </p>
+          <p className="mt-4 max-w-sm text-sm text-muted">{t('auth.brandLede')}</p>
           <ul className="mt-10 space-y-4">
-            {HIGHLIGHTS.map((item, i) => (
+            {highlights.map((item, i) => (
               <motion.li
                 key={item.label}
                 initial={{ opacity: 0, x: -12 }}
@@ -75,7 +82,7 @@ function BrandPanel() {
                 className="flex items-center gap-4"
               >
                 <span className="flex size-10 items-center justify-center rounded-xl border border-border bg-elevated/60">
-                  <item.icon className="size-4 text-signal" />
+                  <item.icon className="size-4 text-signal" aria-hidden="true" />
                 </span>
                 <span>
                   <span className="block text-sm font-medium">{item.label}</span>
@@ -87,7 +94,7 @@ function BrandPanel() {
         </div>
         <p className="font-mono text-xs text-muted/70">
           <Link href="/" className="transition-colors hover:text-foreground">
-            ← Back to home
+            ← {t('auth.backHome')}
           </Link>
         </p>
       </div>

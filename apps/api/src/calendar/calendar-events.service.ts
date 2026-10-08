@@ -1,4 +1,4 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { CalendarEvent, Prisma } from '@prisma/client';
 import type { FreeBusyResponse } from '@aph/types';
 import { UsersService } from '../users/users.service';
@@ -9,7 +9,7 @@ import {
 import { CalendarEventNotFoundException } from './exceptions/calendar-event-not-found.exception';
 import { EventLimitReachedException } from './exceptions/event-limit-reached.exception';
 import { InvalidEventTimeException } from './exceptions/invalid-event-time.exception';
-import { InvitedUserNotFoundException } from './exceptions/guest-invite.exceptions';
+import { CalendarNotSharedException } from './exceptions/calendar-not-shared.exception';
 import type { CreateCalendarEventDto } from './dto/create-calendar-event.dto';
 import type { UpdateCalendarEventDto } from './dto/update-calendar-event.dto';
 import { expandRecurring, type OccurrenceRow } from './recurrence';
@@ -17,6 +17,14 @@ import { PrismaService } from '../prisma/prisma.service';
 
 /** Spec §7: maximum number of calendar events a single user may own. */
 const MAX_EVENTS_PER_USER = 500;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Longest free/busy window a single request may scan — two months, so "the whole month" works
+ * (including a month view's leading/trailing days) while an absurd range stays bounded.
+ */
+const MAX_FREE_BUSY_DAYS = 62;
 
 export type EventRow = CalendarEvent & { recurrenceParentId?: string | null };
 
@@ -46,23 +54,74 @@ export class CalendarEventsService {
   /**
    * A registered person's busy blocks for the day starting at `dateIso` (their local midnight sent
    * by the client). Times only, no titles — privacy-safe availability, like Google's free-busy.
+   *
+   * Access is NOT public: the person must have shared their calendar with `requesterId`, otherwise
+   * this is a way to read a stranger's schedule. Looking at your own availability is always allowed.
    */
-  async freeBusy(email: string, dateIso: string): Promise<FreeBusyResponse> {
+  async freeBusy(
+    requesterId: string,
+    email: string,
+    dateIso: string,
+    endDateIso?: string,
+  ): Promise<FreeBusyResponse> {
     const person = await this.users.findByEmail(email);
+    // Unknown email and "did not share" are answered identically, see CalendarNotSharedException.
     if (!person) {
-      throw new InvitedUserNotFoundException();
+      throw new CalendarNotSharedException();
     }
+    await this.assertCalendarSharedWith(requesterId, person.id);
     const dayStart = new Date(dateIso);
-    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-    const busy = await this.events.findBusyInRange(person.id, dayStart, dayEnd);
+    // One scan over the whole window: asking for a week or a month used to mean one HTTP round
+    // trip and one query per day, which is why callers quietly settled for showing a single day.
+    const requestedEnd = endDateIso ? new Date(endDateIso) : dayStart;
+    const lastDayStart = requestedEnd >= dayStart ? requestedEnd : dayStart;
+    const spanDays = Math.min(
+      Math.floor((lastDayStart.getTime() - dayStart.getTime()) / DAY_MS) + 1,
+      MAX_FREE_BUSY_DAYS,
+    );
+    const rangeEnd = new Date(dayStart.getTime() + spanDays * DAY_MS);
     return {
       email: person.email,
       fullName: person.fullName,
-      busy: busy.map((b) => ({
+      busy: (await this.busyBlocks(person.id, dayStart, rangeEnd)).map((b) => ({
         startTime: b.startTime.toISOString(),
         endTime: b.endTime.toISOString(),
+        title: b.title,
       })),
+      rangeStart: dayStart.toISOString(),
+      rangeEnd: rangeEnd.toISOString(),
     };
+  }
+
+  /**
+   * Busy intervals inside [start, end), with recurring series expanded into their occurrences.
+   * Without the expansion a weekly meeting would only ever look "busy" on the week it was created,
+   * so anyone checking availability for a later week would be told the person is free.
+   *
+   * Public events carry their title so "busy" can say WHAT the person is doing; private ones are
+   * reported as an anonymous block. Titles here reveal nothing `listContactEvents` doesn't already
+   * hand the same requester — both sit behind the identical calendar-sharing gate.
+   */
+  private async busyBlocks(
+    userId: string,
+    start: Date,
+    end: Date,
+  ): Promise<{ startTime: Date; endTime: Date; title: string | null }[]> {
+    const booked = await this.events.findBookedInRange(userId, start, end);
+    const blocks: { startTime: Date; endTime: Date; title: string | null }[] = [];
+    for (const event of booked) {
+      const candidates = event.recurrenceRule ? expandRecurring(event, end) : [event];
+      for (const occurrence of candidates) {
+        if (occurrence.startTime < end && occurrence.endTime > start) {
+          blocks.push({
+            startTime: occurrence.startTime,
+            endTime: occurrence.endTime,
+            title: occurrence.isPrivate ? null : occurrence.title,
+          });
+        }
+      }
+    }
+    return blocks.sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
   }
 
   /** Read access: the owner or any invited guest. */
@@ -114,21 +173,30 @@ export class CalendarEventsService {
     return this.events.update(id, userId, this.toUpdateData(effectiveDto));
   }
 
-  /** Returns public events of `targetUserId` — only if `requesterId` is an accepted contact. */
+  /** Returns public events of `targetUserId` — only if they have shared their calendar. */
   async listContactEvents(requesterId: string, targetUserId: string): Promise<CalendarEvent[]> {
-    if (requesterId !== targetUserId) {
-      const contact = await this.prisma.contact.findFirst({
-        where: {
-          status: 'accepted',
-          OR: [
-            { requesterId, addresseeId: targetUserId },
-            { requesterId: targetUserId, addresseeId: requesterId },
-          ],
-        },
-      });
-      if (!contact) throw new ForbiddenException('You are not connected with this user.');
-    }
+    await this.assertCalendarSharedWith(requesterId, targetUserId);
     return this.events.findPublicByUser(targetUserId);
+  }
+
+  /**
+   * The single gate for reading someone else's calendar. Being contacts is NOT enough: the contact
+   * row must also have sharing switched on, otherwise the "Share calendar" toggle would be
+   * decorative and turning it back off would not actually revoke anything.
+   */
+  private async assertCalendarSharedWith(requesterId: string, targetUserId: string): Promise<void> {
+    if (requesterId === targetUserId) return;
+    const contact = await this.prisma.contact.findFirst({
+      where: {
+        status: 'accepted',
+        sharedCalendar: true,
+        OR: [
+          { requesterId, addresseeId: targetUserId },
+          { requesterId: targetUserId, addresseeId: requesterId },
+        ],
+      },
+    });
+    if (!contact) throw new CalendarNotSharedException();
   }
 
   async remove(id: string, userId: string): Promise<void> {

@@ -1,5 +1,6 @@
 'use client';
 
+import { useT } from '@/lib/i18n';
 import type { BusyInterval } from '@aph/types';
 import { cn } from '@aph/ui';
 import { useEventDrag } from '@/hooks/use-event-drag';
@@ -35,6 +36,7 @@ export function TimeGridDayColumn({
   onCreateAt,
 }: TimeGridDayColumnProps) {
   const positioned = positionTimedItems(items, day);
+  const t = useT();
   const nowOffset = nowOffsetPercent(day, now);
   const drag = useEventDrag(day);
   const hourPx = usePreferencesStore((s) => s.calendarHourPx);
@@ -52,7 +54,7 @@ export function TimeGridDayColumn({
           key={slot}
           type="button"
           tabIndex={-1}
-          aria-label={`Create event at ${String(Math.floor(slot / 2)).padStart(2, '0')}:${slot % 2 ? '30' : '00'}`}
+          aria-label={`${t('a11y.createEventAt')} ${String(Math.floor(slot / 2)).padStart(2, '0')}:${slot % 2 ? '30' : '00'}`}
           onClick={() => createAtSlot(slot)}
           style={{ height: hourPx / 2 }}
           className={cn(
