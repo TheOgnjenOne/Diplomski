@@ -1,12 +1,18 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { REMINDER_REPOSITORY, type ReminderRepository } from './reminder-repository.interface';
+import {
+  REMINDER_REPOSITORY,
+  type DueReminder,
+  type ReminderRepository,
+} from './reminder-repository.interface';
 import { REMINDER_NOTIFIER, type ReminderNotifier } from './notifications/reminder-notifier.interface';
 
 /**
- * Polls for unsent, due reminders once a minute and dispatches them through the notifier.
- * Delivery is at-least-once: rows are marked sent only after notification succeeds, so a
- * failed tick simply retries next minute.
+ * Polls for open (`isSent = false`), due reminders once a minute and dispatches them through the
+ * notifier. Delivery state is tracked per channel and saved after every pass, so a retry repeats
+ * only the channels that have not delivered yet (no duplicate in-app notification). A reminder is
+ * closed (`isSent`) only when every enabled channel is done: in-app is retried until it succeeds,
+ * email until it succeeds or MAX_EMAIL_ATTEMPTS is reached, after which it is given up and logged.
  */
 @Injectable()
 export class ReminderSchedulerService {
@@ -26,17 +32,29 @@ export class ReminderSchedulerService {
     try {
       const due = await this.reminders.findDuePending(new Date());
       if (due.length === 0) return;
-      const results = await Promise.allSettled(due.map((reminder) => this.notifier.notify(reminder)));
-      const sentIds = due
-        .filter((_, i) => results[i].status === 'fulfilled')
-        .map((r) => r.id);
-      if (sentIds.length > 0) await this.reminders.markManySent(sentIds);
-      const failed = due.length - sentIds.length;
-      this.logger.log(`Reminders sent: ${sentIds.length}${failed > 0 ? `, failed (will retry): ${failed}` : ''}.`);
+      const results = await Promise.allSettled(due.map((reminder) => this.dispatch(reminder)));
+      const closed = results.filter((r) => r.status === 'fulfilled' && r.value).length;
+      results.forEach((r, i) => {
+        if (r.status === 'rejected') {
+          this.logger.error(`Saving delivery of reminder ${due[i].id} failed; will retry.`, r.reason as Error);
+        }
+      });
+      const open = due.length - closed;
+      this.logger.log(`Reminders closed: ${closed}${open > 0 ? `, still open (will retry): ${open}` : ''}.`);
     } catch (error) {
       this.logger.error('Sending reminders failed; will retry.', error as Error);
     } finally {
       this.running = false;
     }
+  }
+
+  /** Notifies one reminder and persists its channel progress; resolves true if it is now closed. */
+  private async dispatch(reminder: DueReminder): Promise<boolean> {
+    const { patch, done } = await this.notifier.notify(reminder);
+    // Nothing changed (e.g. in-app failed and email is off): no write, the row simply stays open.
+    if (Object.keys(patch).length > 0 || done) {
+      await this.reminders.saveDelivery(reminder.id, { ...patch, isSent: done });
+    }
+    return done;
   }
 }

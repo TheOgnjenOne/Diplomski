@@ -440,7 +440,7 @@ async function main(): Promise<void> {
       // Tomorrow morning — upcoming
       { userId: demo.id, taskId: tasks[1].id, reminderTime: at(1, 9), message: 'Danas pripremiti slajdove za retrospektivu.' },
       // Already sent (isSent: true) — confirms the sent-state path
-      { userId: demo.id, taskId: tasks[3].id, reminderTime: at(-1, 11), isSent: true, message: 'Danas platiti račune.' },
+      { userId: demo.id, taskId: tasks[3].id, reminderTime: at(-1, 11), isSent: true, inAppSent: true, message: 'Danas platiti račune.' },
       // Email channel enabled
       { userId: demo.id, taskId: tasks[5].id, reminderTime: at(3, 9), channelEmail: true, message: 'Izlaganje je sutra, provera pripreme.' },
       // Event-based reminder

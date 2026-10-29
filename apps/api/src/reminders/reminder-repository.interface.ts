@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { ReminderDeliveryPatch } from './notifications/reminder-notifier.interface';
 
 /** Injection token + contract for reminder persistence — services depend on this, not Prisma (DIP). */
 export const REMINDER_REPOSITORY = Symbol('REMINDER_REPOSITORY');
@@ -31,5 +32,5 @@ export interface ReminderRepository {
 
   // --- System-level (intentionally NOT user-scoped): the scheduler runs across all users. ---
   findDuePending(now: Date): Promise<DueReminder[]>;
-  markManySent(ids: string[]): Promise<void>;
+  saveDelivery(id: string, state: ReminderDeliveryPatch & { isSent: boolean }): Promise<void>;
 }

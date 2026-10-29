@@ -64,8 +64,12 @@ export class RemindersService {
 
     if (dto.reminderTime !== undefined) {
       data.reminderTime = this.toFutureTime(dto.reminderTime);
-      // Re-arm: a rescheduled reminder must fire again, even if it already fired once.
+      // Re-arm: a rescheduled reminder must fire again on every channel, even if it already fired
+      // once, with a fresh email attempt budget.
       data.isSent = false;
+      data.inAppSent = false;
+      data.emailSent = false;
+      data.emailAttempts = 0;
     }
 
     if (dto.message !== undefined) data.message = normalizeMessage(dto.message);

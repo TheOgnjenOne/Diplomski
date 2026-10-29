@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import type { ReminderDeliveryPatch } from './notifications/reminder-notifier.interface';
 import type {
   CreateReminderData,
   DueReminder,
@@ -60,8 +61,9 @@ export class PrismaReminderRepository implements ReminderRepository {
     });
   }
 
-  // System-level (NOT user-scoped): bulk-marks the rows the scheduler just fired.
-  async markManySent(ids: string[]): Promise<void> {
-    await this.prisma.reminder.updateMany({ where: { id: { in: ids } }, data: { isSent: true } });
+  // System-level (NOT user-scoped): persists one dispatch pass (per-channel flags, attempts, isSent).
+  // One row per call on purpose: a reminder's channel progress is saved as soon as it happens.
+  async saveDelivery(id: string, state: ReminderDeliveryPatch & { isSent: boolean }): Promise<void> {
+    await this.prisma.reminder.update({ where: { id }, data: state });
   }
 }
