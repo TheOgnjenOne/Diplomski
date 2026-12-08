@@ -23,6 +23,8 @@ export interface CalendarEventRepository {
    * masters are returned unexpanded — the service expands them and keeps what really overlaps.
    */
   findBookedInRange(userId: string, start: Date, end: Date): Promise<CalendarEvent[]>;
+  /** Same candidates as `findBookedInRange`, but all-day events included — the assistant's schedule source. */
+  findVisibleInRange(userId: string, start: Date, end: Date): Promise<CalendarEvent[]>;
   findByIdOwnedByUser(id: string, userId: string): Promise<CalendarEvent | null>;
   findByIdViewableByUser(id: string, userId: string): Promise<CalendarEvent | null>;
   countByUser(userId: string): Promise<number>;

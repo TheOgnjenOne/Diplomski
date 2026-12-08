@@ -16,15 +16,15 @@ export class GetScheduleTool implements AgentTool {
     try {
       const day = this.startOfDay(asString(input.date));
       const next = new Date(day.getTime() + 24 * 60 * 60 * 1000);
-      const all = await this.events.list(ctx.userId);
-      const onDay = all
-        .filter((e) => e.startTime >= day && e.startTime < next)
-        .sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
+      // Owned events and accepted invitations alike — a meeting someone else organised is still
+      // part of the user's day.
+      const onDay = await this.events.listInRange(ctx.userId, day, next);
       const label = localDayLabel(day);
       const lines = onDay.map(
         (e) =>
           `- id=${e.id} | ${localIso(e.startTime)}–${localIso(e.endTime)} | ${e.title}` +
-          (e.location ? ` | ${e.location}` : ''),
+          (e.location ? ` | ${e.location}` : '') +
+          (e.userId !== ctx.userId ? ' | invited (read-only)' : ''),
       );
       const observation = onDay.length
         ? `Schedule for ${label} (${onDay.length}):\n${lines.join('\n')}`
