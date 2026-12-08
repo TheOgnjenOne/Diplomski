@@ -52,6 +52,24 @@ export class CalendarEventsService {
   }
 
   /**
+   * Everything on the user's calendar that touches [start, end): owned events plus events of other
+   * users the user accepted as a guest, all-day ones included, recurring series expanded inside the
+   * range. This is what the assistant's schedule tools read, so "what do I have on Friday" also
+   * covers meetings someone else organised.
+   */
+  async listInRange(userId: string, start: Date, end: Date): Promise<EventRow[]> {
+    const rows = await this.events.findVisibleInRange(userId, start, end);
+    const result: EventRow[] = [];
+    for (const event of rows) {
+      const candidates: EventRow[] = event.recurrenceRule ? expandRecurring(event, end, start) : [event];
+      for (const occurrence of candidates) {
+        if (occurrence.startTime < end && occurrence.endTime > start) result.push(occurrence);
+      }
+    }
+    return result.sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
+  }
+
+  /**
    * A registered person's busy blocks for the day starting at `dateIso` (their local midnight sent
    * by the client). Times only, no titles — privacy-safe availability, like Google's free-busy.
    *
@@ -110,7 +128,7 @@ export class CalendarEventsService {
     const booked = await this.events.findBookedInRange(userId, start, end);
     const blocks: { startTime: Date; endTime: Date; title: string | null }[] = [];
     for (const event of booked) {
-      const candidates = event.recurrenceRule ? expandRecurring(event, end) : [event];
+      const candidates = event.recurrenceRule ? expandRecurring(event, end, start) : [event];
       for (const occurrence of candidates) {
         if (occurrence.startTime < end && occurrence.endTime > start) {
           blocks.push({

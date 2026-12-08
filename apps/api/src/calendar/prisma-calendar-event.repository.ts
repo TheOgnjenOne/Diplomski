@@ -18,12 +18,20 @@ export class PrismaCalendarEventRepository implements CalendarEventRepository {
   // A recurring master usually starts long before the window, so it can never be matched by the
   // plain overlap test — it is pulled in by its series bounds and expanded by the caller instead.
   findBookedInRange(userId: string, start: Date, end: Date): Promise<CalendarEvent[]> {
+    return this.findInRange(userId, start, end, false);
+  }
+
+  findVisibleInRange(userId: string, start: Date, end: Date): Promise<CalendarEvent[]> {
+    return this.findInRange(userId, start, end, true);
+  }
+
+  private findInRange(userId: string, start: Date, end: Date, includeAllDay: boolean): Promise<CalendarEvent[]> {
     const booked: Prisma.CalendarEventWhereInput = {
       OR: [{ userId }, { guests: { some: { userId, status: 'accepted' } } }],
     };
     return this.prisma.calendarEvent.findMany({
       where: {
-        isAllDay: false,
+        ...(includeAllDay ? {} : { isAllDay: false }),
         AND: [
           booked,
           {

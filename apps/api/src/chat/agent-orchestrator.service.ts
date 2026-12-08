@@ -143,7 +143,7 @@ export class AgentOrchestratorService {
   private async buildContext(userId: string): Promise<string> {
     const parts: string[] = [];
     const tasks = this.registry.get('list_tasks');
-    if (tasks) parts.push((await tasks.execute({ userId }, {})).observation);
+    if (tasks) parts.push((await tasks.execute({ userId }, { open_only: true })).observation);
     const schedule = this.registry.get('get_schedule');
     if (schedule) parts.push((await schedule.execute({ userId }, {})).observation);
     const categories = this.registry.get('list_categories');

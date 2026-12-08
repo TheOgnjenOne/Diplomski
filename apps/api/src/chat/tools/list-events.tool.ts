@@ -24,17 +24,16 @@ export class ListEventsTool implements AgentTool {
         this.parseDay(asString(input.to)) ??
         new Date(from.getTime() + DEFAULT_RANGE_DAYS * 24 * 60 * 60 * 1000);
       const end = new Date(to.getTime() + 24 * 60 * 60 * 1000);
-      const all = await this.events.list(ctx.userId);
-      const inRange = all
-        .filter((e) => e.startTime >= from && e.startTime < end)
-        .sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
+      // Owned events and accepted invitations, recurring series expanded inside the range.
+      const inRange = (await this.events.listInRange(ctx.userId, from, end)).filter((e) => e.startTime >= from);
       const shown = inRange.slice(0, MAX_LISTED);
       const lines = shown.map(
         (e) =>
           `- id=${e.id} | ${e.title} | ${localIso(e.startTime)}–${localIso(e.endTime)}` +
           (e.isAllDay ? ' | all-day' : '') +
           (e.location ? ` | ${e.location}` : '') +
-          (e.recurrenceParentId ? ` | recurring-series=${e.recurrenceParentId}` : ''),
+          (e.recurrenceParentId ? ` | recurring-series=${e.recurrenceParentId}` : '') +
+          (e.userId !== ctx.userId ? ' | invited (read-only)' : ''),
       );
       const label = `${localDayLabel(from)}..${localDayLabel(to)}`;
       const observation = inRange.length

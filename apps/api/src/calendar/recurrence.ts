@@ -1,6 +1,9 @@
 import type { CalendarEvent } from '@prisma/client';
 
-const MAX_OCCURRENCES = 365;
+/** Occurrences are computed in a window around today (a year back, a year ahead), not from the
+ * start of the series, so a daily meeting that has run for years never drops out of the calendar
+ * or the free/busy check. The cap only bounds a single expansion (daily for two years). */
+const MAX_OCCURRENCES = 2 * 366;
 const YEAR_MS = 365 * 86_400_000;
 const WEEKDAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
 
@@ -15,7 +18,7 @@ function toDateKey(d: Date): string {
 }
 
 /** Step to the next occurrence date (daily or weekly logic — caller iterates one day at a time). */
-function dailyOccurrences(start: Date, until: Date, freq: string, bydays: string[] | null): Date[] {
+function dailyOccurrences(start: Date, until: Date, from: Date, freq: string, bydays: string[] | null): Date[] {
   // Determine which weekdays to emit.
   // For DAILY: all days (empty targetDays = no filter).
   // For WEEKLY with no BYDAY: same weekday as start.
@@ -29,8 +32,8 @@ function dailyOccurrences(start: Date, until: Date, freq: string, bydays: string
 
   const cur = new Date(start);
   const results: Date[] = [];
-  while (cur <= until && results.length < MAX_OCCURRENCES * 2) {
-    if (targetDays.length === 0 || targetDays.includes(cur.getDay())) {
+  while (cur <= until && results.length < MAX_OCCURRENCES) {
+    if (cur >= from && (targetDays.length === 0 || targetDays.includes(cur.getDay()))) {
       results.push(new Date(cur));
     }
     cur.setDate(cur.getDate() + 1);
@@ -38,16 +41,16 @@ function dailyOccurrences(start: Date, until: Date, freq: string, bydays: string
   return results;
 }
 
-function monthlyOccurrences(start: Date, until: Date): Date[] {
+function monthlyOccurrences(start: Date, until: Date, from: Date): Date[] {
   const day = start.getDate();
   const results: Date[] = [];
   let y = start.getFullYear();
   let m = start.getMonth();
-  while (results.length < MAX_OCCURRENCES * 2) {
+  while (results.length < MAX_OCCURRENCES) {
     const d = new Date(y, m, day, start.getHours(), start.getMinutes(), start.getSeconds(), start.getMilliseconds());
     if (d > until) break;
     // Validate the month has this day (JS Date rolls over for invalid days).
-    if (d.getDate() === day) results.push(d);
+    if (d.getDate() === day && d >= from) results.push(d);
     m += 1;
     if (m > 11) { m = 0; y += 1; }
   }
@@ -55,13 +58,15 @@ function monthlyOccurrences(start: Date, until: Date): Date[] {
 }
 
 /**
- * Expands a recurring master event into virtual occurrences within [master.startTime, horizon].
+ * Expands a recurring master event into virtual occurrences within [from, horizon] (by default a
+ * year before and a year after now; free/busy passes its own range).
  * The master row itself is excluded from the result — every returned item has a synthetic id and
  * a recurrenceParentId pointing back to the master.
  */
 export function expandRecurring(
   master: CalendarEvent,
   horizon: Date = new Date(Date.now() + YEAR_MS),
+  from: Date = new Date(Date.now() - YEAR_MS),
 ): OccurrenceRow[] {
   if (!master.recurrenceRule) return [];
 
@@ -81,8 +86,8 @@ export function expandRecurring(
 
   const dates =
     freq === 'MONTHLY'
-      ? monthlyOccurrences(master.startTime, until)
-      : dailyOccurrences(master.startTime, until, freq, bydays);
+      ? monthlyOccurrences(master.startTime, until, from)
+      : dailyOccurrences(master.startTime, until, from, freq, bydays);
 
   return dates.slice(0, MAX_OCCURRENCES).map((start) => ({
     ...master,

@@ -2,14 +2,22 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport, type Transporter } from 'nodemailer';
 import type { DueReminder } from '../reminder-repository.interface';
-import type { ReminderNotifier } from './reminder-notifier.interface';
+import type { ReminderDelivery, ReminderNotifier } from './reminder-notifier.interface';
 import { reminderTargetTitle } from './reminder-target';
 import { emailTexts } from '../../notifications/notification-texts';
 
 /**
+ * Upper bound on SMTP attempts per reminder. The scheduler ticks once a minute, so a failing
+ * mailbox is retried for about ten minutes before the email is given up.
+ */
+export const MAX_EMAIL_ATTEMPTS = 10;
+
+/**
  * Email channel: sends via SMTP when `SMTP_HOST` is configured, otherwise logs the message so the
  * channel is demoable today and becomes real email the moment SMTP env vars are set (Mailpit/SMTP).
- * Send failures are caught and logged — email is best-effort and never blocks the scheduler.
+ * Log-only mode counts as delivered. A failed send is NOT delivered: `emailAttempts` grows and the
+ * scheduler retries next tick. After MAX_EMAIL_ATTEMPTS failures the email is given up (logged as
+ * an error with reminder id + address) and the channel reports done, so the reminder can close.
  */
 @Injectable()
 export class EmailReminderNotifier implements ReminderNotifier {
@@ -22,8 +30,11 @@ export class EmailReminderNotifier implements ReminderNotifier {
     this.transport = this.buildTransport();
   }
 
-  async notify(reminder: DueReminder): Promise<void> {
-    if (!reminder.channelEmail) return;
+  async notify(reminder: DueReminder): Promise<ReminderDelivery> {
+    if (!reminder.channelEmail || reminder.emailSent) return { patch: {}, done: true };
+    // Already given up in an earlier tick (another channel kept the reminder open): don't resend.
+    if (reminder.emailAttempts >= MAX_EMAIL_ATTEMPTS) return { patch: {}, done: true };
+
     const title = reminderTargetTitle(reminder);
     const subject = emailTexts.reminderSubject(title);
     const text = emailTexts.reminderBody(reminder.message, reminder.reminderTime);
@@ -32,13 +43,27 @@ export class EmailReminderNotifier implements ReminderNotifier {
       this.logger.log(
         `[log-only, no SMTP] → ${reminder.user.email} | ${subject} | ${text.replace(/\n+/g, ' ')}`,
       );
-      return;
+      return { patch: { emailSent: true }, done: true };
     }
+
+    const attempt = reminder.emailAttempts + 1;
     try {
       await this.transport.sendMail({ from: this.from, to: reminder.user.email, subject, text });
-      this.logger.log(`Email sent to ${reminder.user.email}: "${title}".`);
+      this.logger.log(`Email sent to ${reminder.user.email}: "${title}" (attempt ${attempt}).`);
+      return { patch: { emailSent: true, emailAttempts: attempt }, done: true };
     } catch (error) {
-      this.logger.error(`Email to ${reminder.user.email} failed.`, error as Error);
+      if (attempt >= MAX_EMAIL_ATTEMPTS) {
+        this.logger.error(
+          `Email for reminder ${reminder.id} to ${reminder.user.email} failed ${attempt} times; giving up.`,
+          error as Error,
+        );
+        return { patch: { emailAttempts: attempt }, done: true };
+      }
+      this.logger.warn(
+        `Email for reminder ${reminder.id} to ${reminder.user.email} failed ` +
+          `(attempt ${attempt}/${MAX_EMAIL_ATTEMPTS}); will retry: ${(error as Error).message}`,
+      );
+      return { patch: { emailAttempts: attempt }, done: false };
     }
   }
 

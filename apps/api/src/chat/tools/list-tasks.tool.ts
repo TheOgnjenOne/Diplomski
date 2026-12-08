@@ -18,10 +18,14 @@ export class ListTasksTool implements AgentTool {
 
   async execute(ctx: AgentToolContext, input: Record<string, unknown>): Promise<AgentToolResult> {
     try {
-      const tasks = await this.tasks.list(ctx.userId, {
+      const all = await this.tasks.list(ctx.userId, {
         status: asOneOf(input.status_filter, TASK_STATUSES),
         priority: asOneOf(input.priority_filter, TASK_PRIORITIES),
       });
+      // The pre-loaded context asks for open tasks only: the list is ordered by earliest due date,
+      // so finished tasks with old deadlines would otherwise fill the 50 slots after a few months.
+      const openOnly = input.open_only === true;
+      const tasks = openOnly ? all.filter((t) => t.status !== 'done') : all;
       const shown = tasks.slice(0, MAX_LISTED);
       const lines = shown.map(
         (t) =>
@@ -30,8 +34,10 @@ export class ListTasksTool implements AgentTool {
           (t.category ? ` | category=${t.category.name} (id=${t.category.id})` : ''),
       );
       const observation = tasks.length
-        ? `Tasks (${tasks.length}):\n${lines.join('\n')}`
-        : 'The user has no tasks.';
+        ? `${openOnly ? 'Unfinished tasks' : 'Tasks'} (${tasks.length}):\n${lines.join('\n')}`
+        : openOnly
+          ? 'The user has no unfinished tasks.'
+          : 'The user has no tasks.';
       return { ok: true, summary: `Tasks loaded: ${tasks.length}.`, observation };
     } catch (error) {
       return toToolError('Get tasks', error);
