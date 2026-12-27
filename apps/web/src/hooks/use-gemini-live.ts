@@ -9,6 +9,8 @@ import {
 } from '@google/genai';
 import type { AgentAction } from '@aph/types';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { apiErrorMessage } from '@/lib/api/errors';
+import { createVoiceToken } from '@/lib/api/voice';
 import { floatToPcm16Base64, pcm16Base64ToFloat } from '@/lib/pcm-audio';
 import { buildVoiceInstruction } from '@/lib/voice/instruction';
 import { detectTone } from '@/lib/voice/tone';
@@ -135,7 +137,7 @@ function describeClose(model: string, event?: { code?: number; reason?: string }
   const reason = event?.reason?.trim();
   const code = event?.code;
   if (reason) return `Voice session closed (${code ?? 'no code'}) on ${model}: ${reason}`;
-  return `Voice session closed by the server (${code ?? 'no code'}) on ${model} — check your API key, quota or region.`;
+  return `Voice session closed by the server (${code ?? 'no code'}) on ${model} — check the server's API key, quota or region.`;
 }
 
 /** Resolve `promise`, or resolve with `onTimeout()` after `ms` — whichever happens first. */
@@ -394,13 +396,6 @@ export function useGeminiLive(options?: UseGeminiLiveOptions) {
     );
     updateStatus('connecting');
 
-    const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-    if (!apiKey) {
-      setErrorMessage('Missing NEXT_PUBLIC_GEMINI_API_KEY — add it to apps/web/.env.local.');
-      updateStatus('error');
-      return;
-    }
-
     // Ask for the mic and open the socket at the same time. Awaiting the mic first added its
     // whole permission/among-devices delay on top of the connect handshake for no reason.
     // Echo cancellation is essential: without it the model hears its own replies and the
@@ -411,7 +406,6 @@ export function useGeminiLive(options?: UseGeminiLiveOptions) {
     // Nothing is awaiting it yet; without this the rejection surfaces as "unhandled".
     micPromise.catch(() => undefined);
 
-    const ai = new GoogleGenAI({ apiKey });
     /**
      * Started, not awaited: the mic is set up while this runs, so speech from the first moment
      * of the session is captured instead of being dropped on the floor during the handshake.
@@ -421,6 +415,18 @@ export function useGeminiLive(options?: UseGeminiLiveOptions) {
       let connectedModel: string | null = null;
       let lastError: unknown = null;
       for (const model of modelsToTry()) {
+        // Tokens are single-use, so every attempt needs its own. A failure here is not the
+        // model's fault: stop instead of trying (and forgetting) the other models.
+        let ai: GoogleGenAI;
+        try {
+          const { token } = await createVoiceToken();
+          // Ephemeral tokens are only accepted on v1alpha.
+          ai = new GoogleGenAI({ apiKey: token, httpOptions: { apiVersion: 'v1alpha' } });
+        } catch (err) {
+          console.warn('[voice] could not get a voice token:', err);
+          lastError = new Error(apiErrorMessage(err, 'the server could not be reached.'));
+          break;
+        }
         // `connect` resolves on the WebSocket "open" event — before the server has validated the
         // model, the key or the tool schema. A model this key cannot serve therefore looked like a
         // success, got remembered as "last good", and every session after it died with a close

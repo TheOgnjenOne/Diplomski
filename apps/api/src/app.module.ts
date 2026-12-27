@@ -14,6 +14,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { ChatModule } from './chat/chat.module';
 import { ContactsModule } from './contacts/contacts.module';
 import { SearchModule } from './search/search.module';
+import { VoiceModule } from './voice/voice.module';
 import { EmailModule } from './email/email.module';
 import { UserThrottlerGuard } from './common/throttler/user-throttler.guard';
 
@@ -34,6 +35,7 @@ import { UserThrottlerGuard } from './common/throttler/user-throttler.guard';
     ChatModule,
     ContactsModule,
     SearchModule,
+    VoiceModule,
     EmailModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: UserThrottlerGuard }],

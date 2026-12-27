@@ -6,4 +6,5 @@ export * from './calendar';
 export * from './reminders';
 export * from './notifications';
 export * from './contacts';
+export * from './voice';
 export * from './errors';

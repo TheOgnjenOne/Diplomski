@@ -8,3 +8,4 @@ export * from './notification';
 export * from './chat';
 export * from './contact';
 export * from './search';
+export * from './voice';
