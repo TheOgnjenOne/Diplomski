@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: aph-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aph
+      POSTGRES_PASSWORD: aph_secret
+      POSTGRES_DB: aph
+    ports:
+      - "5433:5432"
+    volumes:
+      - aph_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aph -d aph"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: aph-mailpit
+    restart: unless-stopped
+    ports:
+      - "1026:1025"
+      - "8026:8025"
+
+volumes:
+  aph_pgdata:
